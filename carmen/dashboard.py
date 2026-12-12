@@ -11,6 +11,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import time
 from collections import Counter
 from datetime import datetime, timedelta, timezone
@@ -143,7 +144,7 @@ def install(app: FastAPI, svc, s) -> None:
     def display_name(l: Lead) -> str:
         if l.name:
             return l.name
-        return "Test caller" if l.phone and set(l.phone.lstrip("+")) <= {"0"} else ""
+        return "Test caller" if re.fullmatch(r"\+?(91|971)?0{6,}", l.phone or "") else ""
 
     def row(l: Lead) -> dict[str, Any]:
         q = l.qualification

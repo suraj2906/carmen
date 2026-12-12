@@ -40,7 +40,7 @@ const ago = iso => { if (!iso) return ''; const m = (Date.now() - new Date(iso))
 const pill = s => `<span class="pill ${esc(s)}">${esc(STAT[s] || s)}</span>`;
 const COLORS = ['#2f5bea', '#6941c6', '#0e7490', '#b54708', '#12805c', '#c11574', '#475467'];
 const label = l => l.name || fmtPhone(l.phone);
-const fmtPhone = p => { const d = (p || '').replace(/\D/g, ''); return /^0+$/.test(d) ? 'Unknown caller' : p || 'Unknown'; };
+const fmtPhone = p => { const d = (p || '').replace(/\D/g, ''); return /^(91|971)?0{6,}$/.test(d) ? 'Unknown caller' : p || 'Unknown'; };
 const avatar = (l, c = '') => { const n = label(l), h = [...n].reduce((a, ch) => a + ch.charCodeAt(0), 0);
   const inner = l.name && l.name !== 'Test caller' ? esc((l.name.match(/\b\w/g) || ['?']).slice(0, 2).join('').toUpperCase()) : ic('user');
   return `<span class="av ${c}" style="background:${COLORS[h % COLORS.length]}">${inner}</span>`; };
