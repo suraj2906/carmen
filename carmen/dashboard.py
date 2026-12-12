@@ -138,7 +138,7 @@ def install(app: FastAPI, svc, s) -> None:
     def money(n: float) -> str:
         n = int(n)
         if s.currency == "INR":
-            return f"Rs {n / 1e7:.2f} Cr".replace(".00 ", " ") if n >= 10_000_000 else f"Rs {n / 1e5:.1f} L".replace(".0 ", " ") if n >= 100_000 else f"Rs {n:,}"
+            return f"Rs {round(n / 1e7, 2):g} Cr" if n >= 10_000_000 else f"Rs {round(n / 1e5, 1):g} L" if n >= 100_000 else f"Rs {n:,}"
         return f"{s.currency} {n:,}"
 
     def display_name(l: Lead) -> str:

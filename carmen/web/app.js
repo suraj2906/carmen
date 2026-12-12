@@ -1,6 +1,8 @@
 (() => {
 const $ = (s, el = document) => el.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+let still = false;
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const state = {me: null, range: '7d', status: '', q: '', agent: '', weekOffset: 0};
 const STAT = {new: 'New', contacted: 'Contacted', qualifying: 'Qualifying', awaiting_slot: 'Awaiting slot', booked: 'Booked', handoff: 'Needs broker', cold: 'Cold', opted_out: 'Opted out'};
 const CHIPS = ['', 'handoff', 'new', 'qualifying', 'awaiting_slot', 'booked', 'cold', 'opted_out'];
@@ -50,6 +52,18 @@ const EVENTS = {sent: 'Message sent', handoff: 'Handed to a broker', booked: 'Vi
   call_from_handoff_lead: 'Caller rang again while waiting for a broker', nudge_deferred: 'Follow-up postponed', nudge_sent: 'Follow-up sent'};
 const auditText = a => EVENTS[a.event] || a.event.replace(/_/g, ' ').replace(/^./, c => c.toUpperCase());
 
+// stagger index for bars, rows and call turns, and a short count-up for headline numbers
+function polish() {
+  document.querySelectorAll('.bars div, tbody tr, .turn').forEach((el, i) => el.style.setProperty('--i', el.matches('.turn') ? i : Math.min(i, 24)));
+  if (reduced || still) return;
+  document.querySelectorAll('.big, .mid').forEach(el => {
+    const m = el.textContent.trim().match(/^(\d+)(.*)$/); if (!m || +m[1] === 0) return;
+    const to = +m[1], tail = m[2], t0 = performance.now(), dur = 700;
+    const step = t => { const k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3); el.textContent = Math.round(to * e) + tail; if (k < 1) requestAnimationFrame(step); };
+    el.textContent = '0' + tail; requestAnimationFrame(step);
+  });
+}
+
 // ---------- login
 function loginView() {
   $('#root').innerHTML = `<div class="login"><form class="dark" id="lf"><h1>Carmen</h1><p class="sub">Your AI lead responder. Sign in to see who she is talking to.</p>
@@ -74,6 +88,7 @@ function shell(route, html) {
   <main class="main"><div class="top"><h1 class="serif">${esc(NAV.find(n => n[0] === route)[1])}</h1><span class="grow"></span>
   ${route === 'dashboard' ? `<div class="chips">${[['today', 'Today'], ['7d', '7 days'], ['30d', '30 days']].map(([k, t]) => `<button class="chip ${state.range === k ? 'on' : ''}" data-r="${k}">${t}</button>`).join('')}</div>` : ''}
   <button class="btn o" id="lo">${ic('out', 'sm')}Sign out</button></div><div id="view">${html || '<div class="skeleton mb"></div><div class="skeleton"></div>'}</div></main></div>`;
+  if (still) $('#root').setAttribute('data-still', ''); else $('#root').removeAttribute('data-still');
   $('#lo').onclick = async () => { await api('/auth/logout', {method: 'POST'}); state.me = null; render(); };
   document.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { state.range = b.dataset.r; render(); });
 }
@@ -106,7 +121,7 @@ async function dashboard() {
     <div class="axis"><span>${esc(days[0]?.[0] || '')}</span><span>${esc(days[days.length - 1]?.[0] || '')}</span></div></div>
    <div class="card"><h3>Where leads come from</h3>${src.length ? src.map(([k, v]) => `<div class="srcrow"><span>${esc(k)}</span><div class="t"><i style="width:${100 * v / src[0][1]}%"></i></div><b>${v}</b></div>`).join('') : '<p class="sub">None yet.</p>'}</div></div>
    <div class="card feed"><h3>Activity</h3>${d.activity.length ? d.activity.map(a => `<div class="it" data-lead="${a.lead_id}"><time>${ago(a.ts)}</time><div style="flex:1;min-width:0"><b>${esc(a.name)}</b><div class="sub">${esc(a.what)}</div></div>${pill(a.status)}</div>`).join('') : '<p class="sub">Quiet so far.</p>'}</div></div>`;
-  bindLeadClicks();
+  bindLeadClicks(); polish();
 }
 
 // ---------- leads
@@ -120,9 +135,9 @@ async function leads() {
   ${rows.map(l => `<tr class="row" data-lead="${l.id}"><td><div class="who">${avatar(l)}<div><b>${esc(label(l))}</b><small>${esc(l.name ? fmtPhone(l.phone) : '')}</small></div></div></td>
    <td class="hm">${esc(l.source)}<div class="sub">${esc(l.listing)}</div></td><td><span style="text-transform:capitalize">${esc(l.intent)}</span><div class="sub">${qual(l.qualification)}</div></td>
    <td>${pill(l.status)}</td><td class="hm">${esc(l.agent || '-')}</td><td class="hm">${secs(l.first_reply_seconds)}</td><td>${ago(l.last_activity)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">No leads match.</div>'}</div>`;
-  document.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { state.status = b.dataset.s; leads(); });
-  let t; $('#q').oninput = e => { clearTimeout(t); t = setTimeout(async () => { state.q = e.target.value; const pos = e.target.selectionStart; await leads(); const i = $('#q'); i.focus(); i.setSelectionRange(pos, pos); }, 350); };
-  bindLeadClicks();
+  document.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { state.status = b.dataset.s; still = true; leads(); });
+  let t; $('#q').oninput = e => { clearTimeout(t); t = setTimeout(async () => { state.q = e.target.value; still = true; const pos = e.target.selectionStart; await leads(); const i = $('#q'); i.focus(); i.setSelectionRange(pos, pos); }, 350); };
+  bindLeadClicks(); polish();
 }
 function bindLeadClicks() { document.querySelectorAll('[data-lead]').forEach(el => el.onclick = () => openLead(el.dataset.lead)); }
 
@@ -144,9 +159,9 @@ function groupTouches(msgs) {
 }
 
 async function openLead(id) {
-  closeDrawer();
+  closeDrawer(true);
   document.body.insertAdjacentHTML('beforeend', '<div class="scrim" id="sc"></div><div class="drawer" id="dr"><div class="skeleton mb"></div><div class="skeleton"></div></div>');
-  $('#sc').onclick = closeDrawer;
+  $('#sc').onclick = () => closeDrawer();
   try {
     const [l, t] = await Promise.all([api('/leads/' + id), api(`/leads/${id}/transcript`)]);
     const handoff = l.status === 'handoff', persona = esc(state.me.persona), q = l.qualification;
@@ -176,10 +191,15 @@ async function openLead(id) {
      <div class="card"><h3>Viewings</h3>${l.viewings.length ? l.viewings.map(v => `<div style="padding:4px 0">${fmtDT(v.start)} &middot; ${esc(v.agent || 'Unassigned')} <span class="pill ${esc(v.status)}">${esc(v.status)}</span></div>`).join('') : '<span class="sub">None booked.</span>'}
       ${l.offered_slots.length ? `<div class="sub" style="margin-top:8px">Offered: ${l.offered_slots.map(fmtDT).join('; ')}</div>` : ''}</div>
      <div class="card"><h3>Audit trail</h3>${t.audit.length ? t.audit.map(a => `<div class="aud"><time>${fmtDT(a.ts)}</time><div><b>${esc(auditText(a))}</b></div></div>`).join('') : '<span class="sub">Nothing logged.</span>'}</div></div></div>`;
-    $('#cl').onclick = closeDrawer;
+    $('#cl').onclick = () => closeDrawer(); polish();
   } catch (e) { $('#dr').innerHTML = `<div class="empty">Could not load this lead: ${esc(e.message)}</div>`; }
 }
-function closeDrawer() { $('#sc')?.remove(); $('#dr')?.remove(); }
+function closeDrawer(instant) {
+  const sc = $('#sc'), dr = $('#dr'); if (!sc && !dr) return;
+  if (instant === true || reduced) { sc?.remove(); dr?.remove(); return; }
+  sc?.classList.add('closing'); dr?.classList.add('closing'); sc?.removeAttribute('id'); dr?.removeAttribute('id');
+  setTimeout(() => { document.querySelectorAll('.closing').forEach(e => e.remove()); }, 210);
+}
 
 // ---------- viewings
 async function viewings() {
@@ -202,19 +222,21 @@ async function viewings() {
   <button class="ibtn" id="pw" aria-label="Previous week">${ic('left', 'sm')}</button><b>${days[0].toLocaleDateString([], {day: 'numeric', month: 'short'})} to ${days[6].toLocaleDateString([], {day: 'numeric', month: 'short'})}</b><button class="ibtn" id="nw" aria-label="Next week">${ic('right', 'sm')}</button><button class="btn o" id="tw">Today</button></div>
   <div class="grid" style="grid-template-columns:minmax(0,2.3fr) minmax(0,1fr)"><div class="card calw"><div class="cal">${cells}</div></div>
   <div class="card today-l"><h3>Today</h3>${todays.length ? todays.map(v => `<div class="it" data-lead="${v.lead_id}"><b style="width:64px">${fmtT(v.start)}</b><div><b>${esc(v.lead_name)}</b><div class="sub">${esc(v.agent || 'Unassigned')}${v.listing ? ' &middot; ' + esc(v.listing) : ''}</div></div></div>`).join('') : '<p class="sub" style="margin:0">No viewings today.</p>'}</div></div>`;
-  document.querySelectorAll('[data-a]').forEach(b => b.onclick = () => { state.agent = b.dataset.a; viewings(); });
-  $('#pw').onclick = () => { state.weekOffset--; viewings(); }; $('#nw').onclick = () => { state.weekOffset++; viewings(); }; $('#tw').onclick = () => { state.weekOffset = 0; viewings(); };
+  document.querySelectorAll('[data-a]').forEach(b => b.onclick = () => { state.agent = b.dataset.a; still = true; viewings(); });
+  $('#pw').onclick = () => { state.weekOffset--; still = true; viewings(); }; $('#nw').onclick = () => { state.weekOffset++; still = true; viewings(); }; $('#tw').onclick = () => { state.weekOffset = 0; still = true; viewings(); };
   bindLeadClicks();
 }
 
 // ---------- router
 const ROUTES = {dashboard, leads, viewings};
 async function render() {
-  closeDrawer();
+  closeDrawer(true); const wasStill = still; still = false;
   if (!state.me) { try { state.me = await api('/me'); } catch { return loginView(); } }
   const r = (location.hash.replace('#/', '') || 'dashboard');
+  still = wasStill && r === 'leads';
   try { await (ROUTES[r] || dashboard)(); } catch (e) { if (e.message !== 'signed out') $('#view') && ($('#view').innerHTML = `<div class="empty">Something went wrong: ${esc(e.message)}</div>`); }
 }
-addEventListener('hashchange', render);
+addEventListener('hashchange', () => { still = false; render(); });
+addEventListener('keydown', e => { if (e.key === 'Escape') closeDrawer(); });
 render();
 })();
