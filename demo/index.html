@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Carmen live demo</title>
+<meta name="claude:search" content="Interactive demo of an AI lead responder for Dubai property brokerages. You play a buyer or tenant on WhatsApp, answer its questions, book a viewing, and move a simulated clock to see follow-ups, quiet hours and opt-out. A side panel shows the lead record, the decision log and the compliance checks. Resembles a chat simulator with an inspector panel.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: phone-style chat on the left, an inspector (lead, decisions, gates, report) on the right. */
+:root{
+  --paper:#eef2f3; --panel:#ffffff; --ink:#13232c; --muted:#5b6e78; --line:#d5dee2;
+  --accent:#0a6c74; --accent-ink:#ffffff; --me:#d8f0ea; --them:#ffffff;
+  --good:#17803d; --warn:#b45309; --bad:#b42318;
+  --display:"Bricolage Grotesque","Segoe UI",system-ui,sans-serif;
+  --body:"IBM Plex Sans","Segoe UI",system-ui,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --paper:#0f1a20; --panel:#16252d; --ink:#e6eef1; --muted:#93a8b2; --line:#26404c;
+  --accent:#3fb6bf; --accent-ink:#06242a; --me:#18463f; --them:#1d313b;
+  --good:#4ac27a; --warn:#f0a548; --bad:#f08a80; color-scheme:dark;}}
+:root[data-theme="dark"]{
+  --paper:#0f1a20; --panel:#16252d; --ink:#e6eef1; --muted:#93a8b2; --line:#26404c;
+  --accent:#3fb6bf; --accent-ink:#06242a; --me:#18463f; --them:#1d313b;
+  --good:#4ac27a; --warn:#f0a548; --bad:#f08a80; color-scheme:dark;}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 var(--body)}
+body{padding:16px}
+.wrap{max-width:1180px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
+header{display:flex;flex-wrap:wrap;gap:6px 24px;align-items:baseline;justify-content:space-between}
+h1{font:700 28px/1.1 var(--display);margin:0;letter-spacing:-.01em}
+.sub{color:var(--muted);max-width:62ch;margin:4px 0 0}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.clock{font:500 14px var(--mono);padding:4px 10px;border-radius:6px;background:var(--paper);border:1px solid var(--line)}
+.clock b{color:var(--accent)}
+.spacer{flex:1}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:6px 11px}
+button:hover{border-color:var(--accent)}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+select{border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:6px 8px}
+.grid{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:14px;align-items:start}
+@media (max-width:860px){.grid{grid-template-columns:1fr}}
+.phone{background:var(--panel);border:1px solid var(--line);border-radius:14px;display:flex;flex-direction:column;overflow:hidden;min-height:560px}
+.phead{padding:10px 14px;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:center}
+.avatar{width:34px;height:34px;border-radius:50%;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;font:700 15px var(--display)}
+.phead small{color:var(--muted);display:block;line-height:1.2}
+.feed{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:8px;max-height:480px;min-height:300px}
+.b{max-width:84%;padding:8px 11px;border-radius:12px;white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid var(--line)}
+.b.out{background:var(--them);align-self:flex-start;border-top-left-radius:3px}
+.b.in{background:var(--me);align-self:flex-end;border-top-right-radius:3px}
+.b .m{display:block;margin-top:3px;font:400 11px var(--mono);color:var(--muted)}
+.sys{align-self:center;font:400 12px var(--mono);color:var(--muted);background:var(--paper);border:1px dashed var(--line);border-radius:999px;padding:2px 10px;text-align:center}
+.chips{display:flex;flex-wrap:wrap;gap:6px;padding:8px 14px 0}
+.chips button{font-size:13px;border-radius:999px;padding:3px 10px;background:var(--paper)}
+.compose{display:flex;gap:8px;padding:10px 14px 14px}
+.compose input{flex:1;min-width:0;border:1px solid var(--line);background:var(--paper);border-radius:8px;padding:8px 10px}
+.side{display:flex;flex-direction:column;gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.card h2{font:700 15px var(--display);margin:0 0 8px;display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.card h2 span{font:400 12px var(--mono);color:var(--muted)}
+.pill{display:inline-block;font:500 12px var(--mono);padding:2px 9px;border-radius:999px;border:1px solid var(--line);background:var(--paper)}
+.pill.contacted,.pill.qualifying,.pill.awaiting_slot{color:var(--accent);border-color:var(--accent)}
+.pill.booked{color:var(--good);border-color:var(--good)}
+.pill.handoff{color:var(--warn);border-color:var(--warn)}
+.pill.opted_out,.pill.cold{color:var(--bad);border-color:var(--bad)}
+dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:3px 12px}
+dt{color:var(--muted)} dd{margin:0;overflow-wrap:anywhere}
+.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:6px;margin-top:10px}
+.f{border:1px solid var(--line);border-radius:8px;padding:5px 9px;font-size:13px}
+.f small{display:block;color:var(--muted);font:400 11px var(--mono);text-transform:uppercase;letter-spacing:.04em}
+.f.ok{border-color:var(--good)} .f.ok small{color:var(--good)}
+.f.na{opacity:.5}
+.log{list-style:none;margin:0;padding:0;max-height:250px;overflow:auto;display:flex;flex-direction:column;gap:5px;font-size:13px}
+.log li{display:grid;grid-template-columns:auto 1fr;gap:4px 10px}
+.log time{font:400 11px var(--mono);color:var(--muted);padding-top:2px}
+.log .k{font:500 11px var(--mono);text-transform:uppercase;letter-spacing:.04em;margin-right:6px}
+.k.send{color:var(--accent)} .k.block{color:var(--bad)} .k.book{color:var(--good)} .k.hand{color:var(--warn)} .k.info{color:var(--muted)}
+.gate{display:grid;grid-template-columns:1fr auto;gap:6px 12px;font-size:14px;align-items:baseline}
+.gate .r{font:400 12px var(--mono);color:var(--muted);grid-column:1/-1;margin-top:-4px}
+.yes{color:var(--good);font-weight:600}.no{color:var(--bad);font-weight:600}
+label.t{display:flex;gap:7px;align-items:center;margin-top:8px;font-size:13px;color:var(--muted)}
+pre{margin:0;font:400 13px/1.55 var(--mono);white-space:pre-wrap}
+footer{color:var(--muted);font-size:13px;max-width:90ch}
+.vh{position:absolute;left:-9999px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div>
+    <h1>Carmen live demo</h1>
+    <p class="sub">You play a buyer or tenant who just enquired on a property portal. Carmen replies on WhatsApp, qualifies, books a viewing and follows up. The clock is simulated, so you can skip ahead.</p>
+  </div>
+</header>
+
+<section class="bar" aria-label="Scenario and clock">
+  <label for="sc" class="vh">Scenario</label>
+  <select id="sc">
+    <option value="0">Tenant, English, 23:30 Mon</option>
+    <option value="1">Buyer, English, 11:00 Mon</option>
+    <option value="2">Tenant, Arabic, 14:00 Mon</option>
+  </select>
+  <button class="primary" id="restart">New enquiry</button>
+  <span class="spacer"></span>
+  <span class="clock" id="clock" aria-live="polite"></span>
+  <button data-adv="min">+1 min</button>
+  <button data-adv="3h">+3 hours</button>
+  <button data-adv="morning">Next 10:01</button>
+  <button data-adv="quiet">Jump to 22:00</button>
+  <button data-adv="week">+7 days</button>
+</section>
+
+<div class="grid">
+  <section class="phone" aria-label="WhatsApp chat">
+    <div class="phead"><div class="avatar" aria-hidden="true">C</div><div><strong id="who">Carmen</strong><small id="whosub">Demo Realty virtual assistant</small></div></div>
+    <div class="feed" id="feed" aria-live="polite"></div>
+    <div class="chips" id="chips"></div>
+    <form class="compose" id="form">
+      <label class="vh" for="msg">Message as the customer</label>
+      <input id="msg" autocomplete="off" placeholder="Type as the customer…">
+      <button class="primary" type="submit">Send</button>
+    </form>
+  </section>
+
+  <aside class="side">
+    <div class="card"><h2>Lead record <span id="lid"></span></h2><div id="lead"></div></div>
+    <div class="card"><h2>Gate checks right now <span>compliance.py</span></h2><div class="gate" id="gates"></div></div>
+    <div class="card"><h2>Decision log <span>newest first</span></h2><ul class="log" id="log"></ul></div>
+    <div class="card"><h2>Owner's weekly report <span>report.py</span></h2><pre id="report"></pre></div>
+  </aside>
+</div>
+
+<footer>This page re-implements the service's rules in the browser: phone and language handling, qualification, slot offers, follow-up cadence, quiet hours, opt-out and the voice gate. There is no real WhatsApp, no portal and no AI model here. The real service is Python in this repo and uses Claude for free-form conversation, with these rules as the fallback. Arabic here is limited to built-in phrasing.</footer>
+</div>
+
+<script>
+"use strict";
+const H=36e5, MIN=6e4, DAY=864e5;
+const DAYS=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"], MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const pad=n=>String(n).padStart(2,"0");
+// Clock values are "Dubai wall-clock" milliseconds, read with the UTC getters.
+const hh=ms=>new Date(ms).getUTCHours(), mm=ms=>new Date(ms).getUTCMinutes();
+const pyDow=ms=>(new Date(ms).getUTCDay()+6)%7;       // Mon=0 like Python
+const fmtClock=ms=>{const d=new Date(ms);return `${DAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MON[d.getUTCMonth()]} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`};
+const fmtSlot=ms=>{const d=new Date(ms);const h=d.getUTCHours();return `${DAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MON[d.getUTCMonth()]}, ${h%12||12}:${pad(d.getUTCMinutes())} ${h<12?"AM":"PM"}`};
+const hm=ms=>`${pad(hh(ms))}:${pad(mm(ms))}`;
+
+/* ---------- language ---------- */
+function detectLang(t){
+  let ar=0,ru=0,hi=0,lat=0,ur=0; const urS="ٹڈڑںھےۓپچگکی";
+  for(const ch of t||""){const o=ch.codePointAt(0);
+    if((o>=0x600&&o<=0x6ff)||(o>=0x750&&o<=0x77f)){ar++;if(urS.includes(ch))ur++}
+    else if(o>=0x400&&o<=0x4ff)ru++; else if(o>=0x900&&o<=0x97f)hi++; else if(/\p{L}/u.test(ch))lat++;}
+  const m=Math.max(ar,ru,hi,lat); if(!m||m===lat)return"en";
+  if(m===ar)return ur>=2?"ur":"ar"; return m===ru?"ru":"hi";
+}
+
+/* ---------- extraction (port of brain.py) ---------- */
+const NUM="(\\d{1,3}(?:[,\\s]\\d{3})+|\\d+(?:\\.\\d+)?)";
+function parseBudget(text){
+  const t=text.toLowerCase().replace(/aed|dhs|dh/g," ");
+  let m=t.match(new RegExp(NUM+"\\s*(m|mn|million|k|thousand)\\b"));
+  if(m){const n=parseFloat(m[1].replace(/[,\s]/g,""));return Math.round(n*(["m","mn","million"].includes(m[2])?1e6:1e3));}
+  m=t.match(new RegExp("(?:budget|around|about|up to|max|maximum)\\D{0,12}"+NUM));
+  if(m){const n=parseInt(m[1].replace(/[,\s]/g,""),10);if(n>=1e4)return n;}
+  m=t.match(/\b(\d{1,3}(?:,\d{3})+)\b/); if(m){const n=parseInt(m[1].replace(/,/g,""),10);if(n>=1e4)return n;}
+  return null;
+}
+function parseBeds(text){const t=text.toLowerCase();
+  if(t.includes("studio"))return"studio";
+  let m=t.match(/\b(\d)\s*(?:\+\s*\d\s*)?(?:-|\s)?(?:br|bhk|bed(?:room)?s?|bd)\b/); if(m)return m[1];
+  m=t.match(/\b(one|two|three|four|five)\s*[- ]?\s*(?:bed(?:room)?s?|br)\b/); if(m)return String({one:1,two:2,three:3,four:4,five:5}[m[1]]);
+  return null;}
+const AREAS=["dubai marina","marina","jvc","jumeirah village circle","jvt","downtown","business bay","palm jumeirah","palm","jlt","jumeirah lakes towers","dubai hills","creek harbour","arjan","al furjan","damac hills","mbr city","meydan","sports city","silicon oasis","dso","discovery gardens","motor city","town square","dubai south","al barsha","mirdif","jbr","difc","city walk","jumeirah","bluewaters"];
+function parseArea(text){const t=text.toLowerCase();
+  for(const a of [...AREAS].sort((x,y)=>y.length-x.length)){if(new RegExp("\\b"+a+"\\b").test(t))return a.length>4?a.replace(/\b\w/g,c=>c.toUpperCase()):a.toUpperCase();}return null;}
+function parseTimeline(text){const t=text.toLowerCase();
+  if(/\b(asap|immediately|urgent|this week|right away|now|this month|within (?:a )?month)\b/.test(t))return"immediate";
+  if(/\b(next month|1-3 months|in (?:2|two|3|three) months|couple of months|few weeks)\b/.test(t))return"1-3 months";
+  if(/\b(just looking|browsing|exploring|no rush|later|next year|6 months|few months)\b/.test(t))return"later";
+  return null;}
+function parseFin(text){const t=text.toLowerCase();
+  if(/\b(cash|no mortgage|paying cash)\b/.test(t))return"cash";
+  if(/\b(mortgage|pre-?approved|bank loan|financing|finance)\b/.test(t))return"mortgage";return null;}
+function extractAll(text,intent){const o={};
+  const f={budget:parseBudget,beds:parseBeds,area:parseArea,timeline:parseTimeline,fin:parseFin};
+  for(const [k,fn] of Object.entries(f)){ if(k==="fin"&&intent==="rent")continue; const v=fn(text); if(v!==null)o[k]=v;}
+  return o;}
+const fieldsFor=intent=>["budget","beds","area","timeline"].concat(intent==="rent"?[]:["fin"]);
+const missing=l=>fieldsFor(l.intent).filter(f=>!(f in l.q));
+const FIELD_LABEL={budget:"Budget (AED)",beds:"Bedrooms",area:"Area",timeline:"Timeline",fin:"Financing"};
+const isHot=l=>l.q.timeline==="immediate"||(missing(l).length===0&&l.q.timeline!=="later");
+
+/* ---------- phrasing ---------- */
+const T={en:{
+  opening_buy:"Hi {name}, this is {persona} from {agency}. Thanks for your enquiry{ref}. I can help with details and set up a viewing. What area and budget are you looking at?",
+  opening_rent:"Hi {name}, this is {persona} from {agency}. Thanks for your enquiry{ref}. I can help with details and set up a viewing. What's your yearly budget and preferred area?",
+  opening_unknown:"Hi {name}, this is {persona} from {agency}. Thanks for your enquiry{ref}. Are you looking to buy or to rent?",
+  q_budget:"What budget range do you have in mind (in AED)?",q_beds:"How many bedrooms do you need?",q_area:"Which area or community do you prefer?",q_timeline:"When are you hoping to move or purchase?",q_fin:"Will you pay cash or use a mortgage?",
+  ack:"Got it.",offer:"Thanks, that's everything I need. I can arrange a viewing with one of our agents. Which works for you?\n{slots}\nReply with 1, 2 or 3, or suggest another time.",
+  handoff:"Of course. I'm passing you to one of our agents now, and they'll contact you shortly.",optout:"Understood, I won't contact you again. If you need anything later, just message us.",
+  booked:"Confirmed: {when}. {agent} will meet you there. I'll send a reminder beforehand.",bad_slot:"Sorry, I didn't catch which slot. Please reply 1, 2 or 3.",
+  voice:"Thanks! I can't open voice notes or attachments yet. Could you type your message?"},
+ ar:{
+  opening_buy:"مرحباً {name}، معك {persona} من {agency}. شكراً لاستفسارك{ref}. يسعدني مساعدتك وترتيب موعد معاينة. ما المنطقة والميزانية التي تفضلها؟",
+  opening_rent:"مرحباً {name}، معك {persona} من {agency}. شكراً لاستفسارك{ref}. يسعدني مساعدتك وترتيب موعد معاينة. ما ميزانيتك السنوية والمنطقة المفضلة؟",
+  opening_unknown:"مرحباً {name}، معك {persona} من {agency}. شكراً لاستفسارك{ref}. هل تبحث عن شراء أم إيجار؟",
+  q_budget:"ما هي ميزانيتك بالدرهم؟",q_beds:"كم عدد غرف النوم المطلوبة؟",q_area:"ما المنطقة المفضلة لديك؟",q_timeline:"متى تخطط للانتقال أو الشراء؟",q_fin:"هل ستدفع نقداً أم عبر تمويل عقاري؟",
+  ack:"تمام.",offer:"شكراً، لدي كل ما أحتاجه. يمكنني ترتيب معاينة مع أحد مستشارينا. أي موعد يناسبك؟\n{slots}\nأرسل 1 أو 2 أو 3، أو اقترح وقتاً آخر.",
+  handoff:"بالتأكيد. سأحولك الآن إلى أحد مستشارينا وسيتواصل معك قريباً.",optout:"حسناً، لن أتواصل معك مرة أخرى. إذا احتجت لأي شيء لاحقاً راسلنا.",
+  booked:"تم التأكيد: {when}. سيقابلك {agent} هناك. سأرسل لك تذكيراً قبل الموعد.",bad_slot:"عذراً، لم أفهم الموعد. أرسل 1 أو 2 أو 3 من فضلك.",
+  voice:"شكراً! لا أستطيع فتح الرسائل الصوتية حالياً. هل يمكنك كتابة رسالتك؟"}};
+const tr=(lang,key,kw={})=>{let s=(T[lang]||T.en)[key]||T.en[key];for(const[k,v]of Object.entries(kw))s=s.replace("{"+k+"}",v);return s;};
+const NUDGES={en:["Hi{n}, just checking in on your enquiry{ref}. Are you still looking? I can share options or book a viewing.","Hi{n}, following up on your property search. Would you like me to send a few options that match your needs?","Hi{n}, new listings come up daily in Dubai. Want me to line up a viewing this week?","Hi{n}, I haven't heard back, so I'll assume plans changed. Reply anytime if you'd like help, or STOP to opt out.","Hi{n}, last note from me. If you're still searching, just reply and we'll pick up where we left off. STOP to opt out."],
+ ar:["مرحباً{n}، أتابع معك بخصوص استفسارك{ref}. هل ما زلت تبحث؟ يمكنني إرسال خيارات أو ترتيب معاينة.","مرحباً{n}، أتابع بحثك عن عقار. هل تريد أن أرسل لك بعض الخيارات المناسبة؟","مرحباً{n}، تظهر عقارات جديدة يومياً في دبي. هل أرتب لك معاينة هذا الأسبوع؟","مرحباً{n}، لم أتلق رداً، لذا سأفترض أن خططك تغيرت. راسلنا متى شئت، أو أرسل STOP لإيقاف الرسائل.","مرحباً{n}، رسالتي الأخيرة. إذا كنت ما زلت تبحث فقط رد علينا. أرسل STOP لإيقاف الرسائل."]};
+const FOLLOW=[["h",3,0],["d",1,10],["d",3,10],["d",7,11],["d",14,11]];
+const OPT=/\bstop\b|\bunsubscribe\b|\bopt[\s-]?out\b|do not (contact|message|call)|don'?t (contact|message|call)|remove me|leave me alone|not interested|إلغاء|ايقاف|إيقاف|توقف|لا تتصل|لا ترسل|बंद|\bстоп\b/i;
+const HUMAN=/\b(human|real person|agent|manager|call me|speak to (?:someone|a person)|complain\w*)\b|موظف|شخص حقيقي|اتصل/i;
+
+/* ---------- scenarios ---------- */
+const AGENCY="Demo Realty", PERSONA="Carmen", BROKER="Sara";
+const SCEN=[
+ {t:Date.UTC(2026,11,14,23,30),lead:{name:"Ahmed Al Mansoori",phone:"+971501234567",source:"propertyfinder",ref:"MAR-12345",intent:"rent",lang:"en",note:"Is the 2 bedroom in Dubai Marina still available to rent?"}},
+ {t:Date.UTC(2026,11,14,11,0),lead:{name:"Priya Nair",phone:"+971552223344",source:"bayut",ref:"JVC-48210",intent:"buy",lang:"en",note:"Interested in the 1 bedroom for sale in JVC."}},
+ {t:Date.UTC(2026,11,14,14,0),lead:{name:"خالد العلي",phone:"+971561112233",source:"propertyfinder",ref:"DWT-77120",intent:"rent",lang:"ar",note:"مرحبا هل الشقة للإيجار ما زالت متاحة؟"}}];
+const SUGGEST={
+ budget:{rent:["140k a year, Marina, moving next month"],buy:["Budget 1.5M, JVC, cash, this month"]},
+ beds:["2 bed"],area:["Dubai Marina please"],timeline:["moving next month"],fin:["cash"]};
+
+let S;
+function start(i){
+  const sc=SCEN[i], L=sc.lead;
+  S={now:sc.t,lead:{id:1,name:L.name,phone:L.phone,source:L.source,ref:L.ref,intent:L.intent,lang:L.lang,note:L.note,status:"new",q:{},slots:[],step:0,
+      created:sc.t,firstResp:null,lastIn:null,lastOut:null,agent:BROKER,misses:0,optedOut:false},
+     msgs:[],log:[],viewings:[{agent:BROKER,start:Date.UTC(2026,11,15,10,0),end:Date.UTC(2026,11,15,11,0)}],lastDeferKey:""};
+  log("info",`Enquiry received from ${L.source === "bayut" ? "Bayut" : "Property Finder"}: ${L.ref}, ${L.intent}, language ${L.lang}.`);
+  newLead();
+  render();
+}
+function log(k,text){S.log.unshift({t:S.now,k,text});}
+function sendOut(text,mode){
+  const l=S.lead; S.msgs.push({dir:"out",text,t:S.now,mode}); l.lastOut=S.now; if(l.firstResp==null)l.firstResp=S.now;
+  log("send",`${mode==="template"?"Template":"Free-form"} message sent (${text.length} characters).`);
+}
+function in24h(){const l=S.lead;return l.lastIn!=null&&S.now-l.lastIn<24*H;}
+function newLead(){
+  const l=S.lead;
+  log("info","Fresh enquiry is a customer request: reply immediately at any hour. Quiet hours apply to nudges only.");
+  const first=l.name.split(" ")[0];
+  const ref=l.ref?(l.lang==="ar"?" بخصوص "+l.ref:" about "+l.ref):"";
+  const key={buy:"opening_buy",rent:"opening_rent"}[l.intent]||"opening_unknown";
+  const text=tr(l.lang,key,{name:first,persona:PERSONA,agency:AGENCY,ref});
+  l.status="contacted"; sendOut(text,"template");
+  log("send","No 24h window yet, so the first touch must use an approved WhatsApp template.");
+}
+
+/* ---------- slots (port of booking.py) ---------- */
+function freeSlots(agent,now){
+  const busy=S.viewings.filter(v=>v.agent===agent), step=H, earliest=now+3*H, out=[];
+  let day=Math.floor(earliest/DAY)*DAY;
+  for(let i=0;i<14;i++,day+=DAY){
+    if(pyDow(day)>5)continue;           // Mon-Sat
+    let per=0,t=day+10*H; const close=day+19*H;
+    while(t+step<=close&&per<2){
+      if(t>=earliest&&!busy.some(b=>t<b.end&&b.start<t+step)){out.push(t);per++;t+=2*H;if(out.length===3)return out;continue;}
+      t+=H;
+    }
+  }
+  return out;
+}
+function slotChoice(text,slots){
+  const t=text.trim().toLowerCase(); let m=t.match(/^(?:option\s*|slot\s*|number\s*|no\.?\s*)?([1-9])[.)]?$/);
+  if(m&&+m[1]<=slots.length)return slots[+m[1]-1];
+  m=t.match(/\b(1[0-2]|[1-9])(?::([0-5]\d))?\s*(am|pm)\b/);
+  if(m){const h=(+m[1])%12+(m[3]==="pm"?12:0),mi=+(m[2]||0);const hits=slots.filter(s=>hh(s)===h&&mm(s)===mi);if(hits.length===1)return hits[0];}
+  return null;
+}
+
+/* ---------- service ---------- */
+function handoff(reason,reply){
+  const l=S.lead; l.status="handoff"; log("hand",`Handoff to ${l.agent}: ${reason}. Broker gets the summary on WhatsApp and in the CRM.`);
+  if(reply)sendOut(reply,"free_form");
+}
+function offerSlots(){
+  const l=S.lead, slots=freeSlots(l.agent,S.now);
+  if(!slots.length){const r=tr(l.lang,"handoff");handoff("qualified but no free slots",r);return;}
+  l.slots=slots; l.status="awaiting_slot";
+  const list=slots.map((s,i)=>`${i+1}. ${fmtSlot(s)}`).join("\n");
+  sendOut(tr(l.lang,"offer",{slots:list}),"free_form");
+  log("info",`Qualified${isHot(l)?" and hot":""}. Offered 3 free slots from ${l.agent}'s calendar, skipping times that clash with existing viewings.`);
+}
+function inbound(text,media){
+  const l=S.lead; S.msgs.push({dir:"in",text:text||"[voice note]",t:S.now,mode:""}); l.lastIn=S.now;
+  if(text&&text.length>3)l.lang=detectLang(text);
+  const a=(k,m)=>log(k,m);
+  if(media&&!text){sendOut(tr(l.lang,"voice"),"free_form");a("info","Voice note or attachment: asked the customer to type.");return;}
+  if(OPT.test(text)){l.status="opted_out";l.optedOut=true;a("block","Opt-out keyword recognised. Number added to the do-not-contact list; no further messages, including future enquiries.");sendOut(tr(l.lang,"optout"),"free_form");return;}
+  if(l.status==="opted_out")return;
+  if(l.status==="handoff"){a("hand",`Lead replied after handoff. Bot stays silent; ${l.agent} is alerted: "${text.slice(0,60)}".`);return;}
+  if(l.status==="booked"){handoff("message after booking (change or cancel belongs to a human)",tr(l.lang,"handoff"));return;}
+  if(l.status==="cold"){l.status="qualifying";l.step=0;l.created=S.now;a("info","Lead re-engaged after going cold. Follow-up cadence restarts.");}
+  if(HUMAN.test(text)){handoff("customer asked for a person",tr(l.lang,"handoff"));return;}
+  if(l.status==="awaiting_slot"){
+    const pick=slotChoice(text,l.slots);
+    if(pick==null){l.misses++;
+      if(l.misses>=2){handoff("customer wants a different time",tr(l.lang,"handoff"));return;}
+      sendOut(tr(l.lang,"bad_slot"),"free_form");a("info","Could not read a slot choice (miss 1 of 2).");return;}
+    S.viewings.push({agent:l.agent,start:pick,end:pick+H}); l.status="booked";
+    sendOut(tr(l.lang,"booked",{when:fmtSlot(pick),agent:l.agent}),"free_form");
+    log("book",`Viewing booked for ${fmtSlot(pick)}. ${l.agent} alerted; CRM updated; follow-ups stop.`);return;}
+  // rule brain
+  let intent=l.intent;
+  if(intent==="unknown"){const t=text.toLowerCase(); if(/\b(rent|rental|lease)\b|إيجار|ايجار/.test(t))intent="rent"; else if(/\b(buy|purchase|sale|invest)\b|شراء|تمليك/.test(t))intent="buy";}
+  const up=extractAll(text,intent); l.intent=intent; Object.assign(l.q,up);
+  const got=Object.keys(up).map(k=>FIELD_LABEL[k]).join(", ");
+  if(got)log("info",`Extracted: ${got}.`);
+  if(intent==="unknown"){sendOut(tr(l.lang,"opening_unknown",{name:"",persona:PERSONA,agency:AGENCY,ref:""}).replace("Hi ,","Hi,"),"free_form");return;}
+  const miss=missing(l);
+  if(!miss.length){offerSlots();return;}
+  l.status="qualifying";
+  sendOut((Object.keys(up).length?tr(l.lang,"ack")+" ":"")+tr(l.lang,"q_"+miss[0]),"free_form");
+}
+
+/* ---------- follow-ups (port of followup.py + compliance quiet hours) ---------- */
+function dueTime(l,step){
+  if(step>=FOLLOW.length)return null; const [u,n,h]=FOLLOW[step];
+  if(u==="h")return l.created+n*H; return Math.floor((l.created+n*DAY)/DAY)*DAY+h*H;
+}
+const inQuiet=ms=>hh(ms)>=21||hh(ms)<8;
+function isDue(l){
+  if(["booked","handoff","cold","opted_out"].includes(l.status))return false;
+  const d=dueTime(l,l.step); if(d==null)return false;
+  if(l.lastIn&&l.lastOut&&l.lastIn>l.lastOut)return false;
+  const last=Math.max(l.lastIn||0,l.lastOut||0); if(last&&S.now-last<3*H)return false;
+  return S.now>=d;
+}
+function runFollowups(){
+  const l=S.lead; if(!isDue(l))return;
+  if(inQuiet(S.now)){const key=l.step+"@"+Math.floor(S.now/DAY)+(hh(S.now)<8?"a":"b");
+    if(S.lastDeferKey!==key){S.lastDeferKey=key;log("block",`Nudge ${l.step+1} is due but it is ${hm(S.now)}. Quiet hours (21:00 to 08:00): deferred to 08:00.`);}return;}
+  const first=l.name.split(" ")[0], lang=NUDGES[l.lang]?l.lang:"en";
+  const ref=l.ref?(lang==="en"?" about "+l.ref:" بخصوص "+l.ref):"";
+  const text=NUDGES[lang][Math.min(l.step,4)].replace("{n}",first?" "+first:"").replace("{ref}",ref);
+  const mode=in24h()?"free_form":"template";
+  sendOut(text,mode); log("send",`Follow-up ${l.step+1} of 5 (${mode==="template"?"outside the 24h window, so a template":"inside the 24h window"}).`);
+  l.step++; if(l.step>=5){l.status="cold";log("info","Five nudges, no reply: lead marked cold. No more automatic contact.");}
+}
+function advance(ms){S.now+=ms;runFollowups();render();}
+
+/* ---------- gates ---------- */
+function voiceCheck(enabled){
+  if(!enabled)return["Denied","voice_disabled_pending_legal_review",false];
+  if(S.lead.status==="opted_out")return["Denied","opted_out",false];
+  if(!(hh(S.now)>=9&&hh(S.now)<18))return["Denied",`outside_09_18_dubai (now ${hm(S.now)})`,false];
+  return["Allowed","inside 09:00 to 18:00; under daily and weekly caps (0 calls so far)",true];
+}
+
+/* ---------- render ---------- */
+const $=id=>document.getElementById(id);
+function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;}
+function render(){
+  const l=S.lead;
+  $("clock").innerHTML=`Dubai time <b>${fmtClock(S.now)}</b>`;
+  const feed=$("feed"); feed.replaceChildren();
+  feed.append(el("div","sys",`${l.source==="bayut"?"Bayut":"Property Finder"} enquiry · ${l.ref}`));
+  feed.append(Object.assign(el("div","sys"),{textContent:`"${l.note}"`}));
+  for(const m of S.msgs){const b=el("div","b "+m.dir,m.text);const meta=el("span","m",`${hm(m.t)}${m.dir==="out"?" · "+(m.mode==="template"?"template":"free-form"):""}`);b.append(meta);
+    if(/[؀-ۿ]/.test(m.text))b.dir="rtl",b.style.textAlign="right";feed.append(b);}
+  feed.scrollTop=feed.scrollHeight;
+  // chips
+  const chips=$("chips");chips.replaceChildren();
+  const add=(t,media)=>{const b=el("button",null,t);b.type="button";b.onclick=()=>{inbound(media?"":t,media);render();};chips.append(b);};
+  if(l.status==="awaiting_slot"){["1","2","3","Saturday evening"].forEach(x=>add(x));}
+  else if(["contacted","qualifying"].includes(l.status)||l.status==="new"){
+    const m=missing(l)[0];
+    if(m==="budget")SUGGEST.budget[l.intent==="buy"?"buy":"rent"].forEach(x=>add(x)); else if(m&&SUGGEST[m])SUGGEST[m].forEach(x=>add(x));
+    add("Send a voice note",true);
+  }
+  if(!["opted_out"].includes(l.status)){add("Can I speak to a person?");add("STOP");}
+  if(["handoff","cold","booked"].includes(l.status)&&l.status!=="booked")add("Hello? Still interested");
+  // lead
+  const box=$("lead");box.replaceChildren();
+  $("lid").textContent="lead #1";
+  const dl=el("dl");const row=(k,v)=>{dl.append(el("dt",null,k),el("dd",null,v));};
+  const st=el("span","pill "+l.status,l.status.replace("_"," "));
+  const dd=el("dd");dd.append(st);dl.append(el("dt",null,"Status"),dd);
+  row("Name",l.name);row("Phone",l.phone);row("Source",`${l.source}, ${l.ref}`);row("Intent / language",`${l.intent}, ${l.lang}`);row("Assigned broker",l.agent);
+  const nd=["booked","handoff","cold","opted_out"].includes(l.status)?null:dueTime(l,l.step);
+  row("Next follow-up",nd?`${fmtClock(nd)} (nudge ${l.step+1} of 5)`:"none scheduled");
+  if(l.firstResp!=null)row("First reply",`${Math.round((l.firstResp-l.created)/1000)} s after the enquiry`);
+  box.append(dl);
+  const fw=el("div","fields");
+  for(const f of ["budget","beds","area","timeline","fin"]){
+    const na=f==="fin"&&l.intent==="rent", ok=f in l.q;
+    const d=el("div","f"+(ok?" ok":"")+(na?" na":""));d.append(el("small",null,FIELD_LABEL[f]),document.createTextNode(na?"not needed (rent)":ok?(f==="budget"?"AED "+l.q[f].toLocaleString("en-US"):String(l.q[f])):"still to ask"));fw.append(d);}
+  box.append(fw);
+  // gates
+  const g=$("gates");g.replaceChildren();
+  const gate=(name,ok,reason,detail)=>{g.append(el("span",null,name));const s=el("span",ok?"yes":"no",ok?"Allowed":"Denied");g.append(s);g.append(el("span","r",reason+(detail?" · "+detail:"")));};
+  const optd=l.status==="opted_out";
+  gate("WhatsApp reply to customer",!optd,optd?"opted_out":"customer wrote last; replies skip quiet hours");
+  gate("WhatsApp nudge now",!optd&&!inQuiet(S.now),optd?"opted_out":inQuiet(S.now)?`quiet_hours (now ${hm(S.now)}, 21:00 to 08:00)`:"ok",in24h()?"free-form: 24h window open":"template required: 24h window closed");
+  const enabled=$("vtoggle")?$("vtoggle").checked:false;
+  const v=voiceCheck(enabled);gate("Voice call now",v[2],v[1]);
+  const lab=el("label","t");lab.setAttribute("for","vtoggle");const cb=document.createElement("input");cb.type="checkbox";cb.id="vtoggle";cb.checked=enabled;cb.onchange=render;lab.append(cb,document.createTextNode("Pretend voice is enabled, to see the other rules (09:00 to 18:00, call caps)"));
+  const wrap=el("div");wrap.style.gridColumn="1/-1";wrap.append(lab);g.append(wrap);
+  // log
+  const ul=$("log");ul.replaceChildren();
+  for(const e of S.log.slice(0,40)){const li=el("li");li.append(el("time",null,hm(e.t)));const d=el("div");d.append(el("span","k "+e.k,{send:"sent",block:"blocked",book:"booked",hand:"handoff",info:"note"}[e.k]),document.createTextNode(e.text));li.append(d);ul.append(li);}
+  // report
+  const resp=l.firstResp!=null?Math.round((l.firstResp-l.created)/1000):null;
+  const after=!(hh(l.created)>=9&&hh(l.created)<18);
+  const q=missing(l).length===0&&l.intent!=="unknown";
+  $("report").textContent=`${AGENCY}: your week with Carmen\n- 1 enquiry, median first reply ${resp==null?"n/a":resp+"s"} (${resp!=null&&resp<=60?100:0}% under 60s)\n- ${after?1:0} arrived outside 9am-6pm: leads that usually wait until morning\n- ${q?1:0} fully qualified, ${l.status==="booked"?1:0} viewings booked, ${l.status==="handoff"?1:0} handed to a broker\n- ${l.status==="cold"?1:0} went cold after full follow-up, ${l.status==="opted_out"?1:0} opted out`;
+}
+
+/* ---------- wiring ---------- */
+$("form").addEventListener("submit",e=>{e.preventDefault();const v=$("msg").value.trim();if(!v)return;$("msg").value="";S.now+=40e3;inbound(v);render();});
+$("restart").onclick=()=>start(+$("sc").value);
+$("sc").onchange=()=>start(+$("sc").value);
+document.querySelectorAll("[data-adv]").forEach(b=>b.onclick=()=>{
+  const k=b.dataset.adv;
+  if(k==="min")advance(MIN);
+  else if(k==="3h")advance(3*H);
+  else if(k==="week")advance(7*DAY);
+  else if(k==="morning"){const t=Math.floor(S.now/DAY)*DAY+10*H+MIN;advance((t>S.now?t:t+DAY)-S.now);}
+  else if(k==="quiet"){const t=Math.floor(S.now/DAY)*DAY+22*H;advance((t>S.now?t:t+DAY)-S.now);}
+});
+start(0);
+</script>
+</body>
+</html>

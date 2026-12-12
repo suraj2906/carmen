@@ -4,6 +4,9 @@ Answers and follows up on buyer and tenant enquiries in place of a junior telesa
 
 Products studied: Fastyr (a pattern reference, not a competitor), Neyox.ai and CallSphere. See `docs/01-teardown.md`; sourced evidence in `docs/TEARDOWN_EVIDENCE.md`.
 
+## Live demo
+Open `demo/index.html` in a browser (or the published page): a browser-only simulation of the same rules, with a simulated clock. No server needed.
+
 ## Try it (no keys needed)
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
