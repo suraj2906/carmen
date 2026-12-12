@@ -92,9 +92,9 @@ services:
       - key: CARMEN_STT
         value: inference
       - key: CARMEN_STT_MODEL
-        value: cartesia/ink-whisper
+        value: deepgram/nova-3
       - key: CARMEN_STT_LANG
-        value: hi
+        value: multi
       - key: CARMEN_TTS
         value: inference
       - key: CARMEN_TTS_MODEL

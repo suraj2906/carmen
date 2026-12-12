@@ -28,9 +28,40 @@ from .store import Store
 from .voice_core import VoiceCall
 
 log = logging.getLogger("carmen.voice")
+
+
+def load_dotenv_file() -> None:
+    """Load ./.env (or CARMEN_ENV_FILE) into os.environ without overriding real env vars."""
+    path = os.environ.get("CARMEN_ENV_FILE", ".env")
+    try:
+        from dotenv import load_dotenv
+        load_dotenv(path, override=False)
+        return
+    except ImportError:
+        pass
+    if os.path.exists(path):
+        for line in open(path, encoding="utf-8-sig"):
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, _, v = line.partition("=")
+                os.environ.setdefault(k.strip(), v.strip().strip("\"'"))
+
+
+load_dotenv_file()                       # before AGENT_NAME / Settings read the environment
 AGENT_NAME = os.environ.get("CARMEN_VOICE_AGENT_NAME", "carmen-voice")
 
 _service: Service | None = None
+
+
+class NullLLM(llm.LLM):
+    """Placeholder so AgentSession generates replies at all.
+
+    Without an LLM, LiveKit commits the user's turn and then silently produces nothing. The real
+    reply comes from CarmenAgent.llm_node (the Carmen service), so this chat() is never called.
+    """
+
+    def chat(self, *, chat_ctx, tools=None, conn_options=None, **kwargs):
+        raise RuntimeError("NullLLM.chat should never run: CarmenAgent.llm_node replaces it")
 
 
 def get_service() -> Service:
@@ -56,7 +87,7 @@ def build_stt():
     """CARMEN_STT=inference (default) | sarvam | deepgram.
 
     inference: LiveKit Inference, billed through the LiveKit Cloud account, so no extra STT key
-        (it uses LIVEKIT_URL / LIVEKIT_API_KEY / LIVEKIT_API_SECRET). Default model cartesia/ink-whisper.
+        (it uses LIVEKIT_URL / LIVEKIT_API_KEY / LIVEKIT_API_SECRET). Default deepgram/nova-3 with language multi (Hindi/English code-switching).
     sarvam:    direct Sarvam plugin (SARVAM_API_KEY). Indian languages incl. Hinglish; no Arabic.
     deepgram:  direct Deepgram plugin (DEEPGRAM_API_KEY); check Arabic support before Dubai.
     """
@@ -67,7 +98,7 @@ def build_stt():
         raw = env("CARMEN_STT_KEYTERMS")                         # opt-in: not confirmed for every Inference model
         if raw:
             kw["extra_kwargs"] = {"keyterm": [t.strip() for t in raw.split(",") if t.strip()]}
-        return inference.STT(env("CARMEN_STT_MODEL", "cartesia/ink-whisper"), language=env("CARMEN_STT_LANG", "hi"), **kw)
+        return inference.STT(env("CARMEN_STT_MODEL", "deepgram/nova-3"), language=env("CARMEN_STT_LANG", "multi"), **kw)
     if provider == "sarvam":
         model = env("CARMEN_STT_MODEL", "saaras:v4")
         # "unknown" = auto-detect (Hindi / English / Hinglish); or a fixed code such as hi-IN, en-IN.
@@ -77,7 +108,7 @@ def build_stt():
             kw["keyterms"] = [t.strip() for t in raw.split(",") if t.strip()] if raw is not None else default_keyterms(env("CARMEN_AGENCY_NAME", ""))
         return sarvam.STT(model=model, language=env("CARMEN_STT_LANG", "unknown"), mode=env("CARMEN_STT_MODE", "transcribe"), **kw)
     if provider == "deepgram":
-        return deepgram.STT(model=env("CARMEN_STT_MODEL", "nova-3"), language=env("CARMEN_STT_LANG", "en-IN"),
+        return deepgram.STT(model=env("CARMEN_STT_MODEL", "nova-3"), language=env("CARMEN_STT_LANG", "multi"),
                             smart_format=True, numerals=True)
     raise ValueError(f"CARMEN_STT must be 'inference', 'sarvam' or 'deepgram', got {provider!r}")
 
@@ -119,12 +150,14 @@ class CarmenAgent(Agent):
         self._spoke = False
 
     async def llm_node(self, chat_ctx, tools, model_settings):
+        """Async generator, as LiveKit expects: yields the Carmen service's reply as one chunk."""
         text = last_user_text(chat_ctx)
+        log.info("caller said: %r", text)
         # VoiceCall.hear is synchronous (SQLite, and possibly an Anthropic call): keep it off the event loop.
         turn = await asyncio.to_thread(self.call.hear, text)
         if turn.end_call:
             self._ending = True
-        return turn.speech
+        yield turn.speech
 
     def mark_state(self, new_state: str) -> None:
         """Hang up once the final sentence has been spoken."""
@@ -139,6 +172,7 @@ class CarmenAgent(Agent):
 
 
 def prewarm(proc: agents.JobProcess) -> None:
+    import anthropic, anthropic.types  # noqa: F401  (importing it takes ~24 s on a slow machine: do it before any call starts)
     proc.userdata["vad"] = silero.VAD.load()
 
 
@@ -152,9 +186,13 @@ async def entrypoint(ctx: JobContext) -> None:
     called = attrs.get("sip.trunkPhoneNumber", "")
     call = VoiceCall(get_service(), caller, called)
     agent = CarmenAgent(call, ctx)
-    session = AgentSession(stt=build_stt(), vad=ctx.proc.userdata["vad"], tts=build_tts())
+    session = AgentSession(stt=build_stt(), llm=NullLLM(), vad=ctx.proc.userdata["vad"], tts=build_tts())
     session.on("agent_state_changed", lambda ev: agent.mark_state(ev.new_state))
-    ctx.add_shutdown_callback(lambda: call.end("room_closed"))
+
+    async def _on_shutdown() -> None:
+        call.end("room_closed")
+
+    ctx.add_shutdown_callback(_on_shutdown)
     await session.start(agent=agent, room=ctx.room)
     greeting = await asyncio.to_thread(call.start)
     session.say(greeting.speech, allow_interruptions=True)

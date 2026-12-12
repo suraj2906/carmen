@@ -54,7 +54,7 @@ Secret = enter by hand (or generated), never commit.
 | `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | voice | **yes** | |
 | `CARMEN_VOICE_AGENT_NAME` | voice | no | `carmen-voice`, must match the SIP dispatch rule |
 | `CARMEN_VOICE_IDLE_PROCS` | voice | no | `1`, fewer warm processes means less RAM |
-| `CARMEN_STT`, `CARMEN_STT_MODEL`, `CARMEN_STT_LANG` | voice | no | `inference`, `cartesia/ink-whisper`, `hi` |
+| `CARMEN_STT`, `CARMEN_STT_MODEL`, `CARMEN_STT_LANG` | voice | no | `inference`, `deepgram/nova-3`, `multi` |
 | `CARMEN_TTS`, `CARMEN_TTS_MODEL`, `CARMEN_TTS_LANG` | voice | no | `inference`, `cartesia/sonic-3`, `hi` |
 | `CARMEN_TTS_VOICE` | voice | no (hand-entered) | optional Cartesia voice id; empty = model default |
 | `CARMEN_TEST_CALLER` | voice | no | stand-in caller for browser tests |

@@ -1,3 +1,4 @@
+import os
 import asyncio
 from datetime import datetime, timedelta, timezone
 
@@ -130,10 +131,12 @@ def test_agent_llm_node_uses_service():
     ctx.add_message(role="assistant", content="Hello")
     ctx.add_message(role="user", content="I want to rent a flat")
     assert last_user_text(ctx) == "I want to rent a flat"
-    out = asyncio.run(agent.llm_node(ctx, [], None))
+    async def collect():
+        return "".join([c async for c in agent.llm_node(ctx, [], None)])
+    out = asyncio.run(collect())
     assert "budget" in out.lower()
     # ends after final sentence
-    ctx.add_message(role="user", content="stop"); out = asyncio.run(agent.llm_node(ctx, [], None))
+    ctx.add_message(role="user", content="stop"); out = asyncio.run(collect())
     assert agent._ending
 
 
@@ -149,7 +152,7 @@ def test_defaults_use_livekit_inference_with_only_livekit_keys(monkeypatch):
     _livekit_env(monkeypatch)                                    # no Sarvam, Cartesia or Deepgram keys at all
     from carmen import voice_agent as v
     stt, tts = v.build_stt(), v.build_tts()
-    assert "inference" in type(stt).__module__ and stt.model == "cartesia/ink-whisper"
+    assert "inference" in type(stt).__module__ and stt.model == "deepgram/nova-3"
     assert "inference" in type(tts).__module__ and tts.model == "cartesia/sonic-3"
 
 
@@ -192,3 +195,35 @@ def test_sarvam_keyterms_within_limits(monkeypatch):
     assert v.build_stt() is not None
     monkeypatch.setenv("CARMEN_STT_MODEL", "saaras:v3")
     assert v.build_stt() is not None
+
+
+def test_session_has_an_llm_and_llm_node_streams(monkeypatch):
+    """Regression: with no llm, LiveKit committed user turns and never replied."""
+    import asyncio
+    from types import SimpleNamespace
+    from livekit.agents import llm
+    from carmen import voice_agent as v
+    assert isinstance(v.NullLLM(), llm.LLM)
+
+    class FakeCall:
+        def hear(self, text):
+            return SimpleNamespace(speech=f"you said {text}", end_call=False)
+
+    ctx = llm.ChatContext()
+    ctx.add_message(role="user", content="two bedroom in Bandra")
+    agent = v.CarmenAgent(FakeCall())
+
+    async def run():
+        return [c async for c in agent.llm_node(ctx, [], None)]
+    assert asyncio.run(run()) == ["you said two bedroom in Bandra"]
+
+
+def test_dotenv_loader(tmp_path, monkeypatch):
+    from carmen import voice_agent as v
+    f = tmp_path / ".env"
+    f.write_text('# c\nCARMEN_TEST_DOTENV_A="hello"\nCARMEN_TEST_DOTENV_B=two\n')
+    monkeypatch.setenv("CARMEN_ENV_FILE", str(f))
+    monkeypatch.delenv("CARMEN_TEST_DOTENV_A", raising=False); monkeypatch.setenv("CARMEN_TEST_DOTENV_B", "keep")
+    v.load_dotenv_file()
+    assert os.environ["CARMEN_TEST_DOTENV_A"] == "hello" and os.environ["CARMEN_TEST_DOTENV_B"] == "keep"
+    monkeypatch.delenv("CARMEN_TEST_DOTENV_A")

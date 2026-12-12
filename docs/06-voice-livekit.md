@@ -34,7 +34,7 @@ python scripts/voice_cost.py --stt-min <price> --tts-1k-chars <price> [--livekit
 
 Because the call logic is rules-first, the LLM cost can be near zero when the rule brain handles the turn. With `ANTHROPIC_API_KEY` set, free-form speech (for example "one point five crore") is handled by Claude and costs tokens.
 
-Default voice path: **LiveKit Inference** (Cartesia `sonic-3` for TTS, Cartesia `ink-whisper` for STT), billed through the LiveKit Cloud account, so no separate Cartesia or Sarvam account is needed. Inference pricing is not verified here: check LiveKit's pricing page. Optional: direct Cartesia, ElevenLabs (often more natural), Sarvam, Deepgram. Set `CARMEN_TTS` and `CARMEN_TTS_VOICE`; listen to 3 voices on your own phone before choosing.
+Default voice path: **LiveKit Inference** (Cartesia `sonic-3` for TTS, Deepgram `nova-3` for STT), billed through the LiveKit Cloud account, so no separate Cartesia or Sarvam account is needed. Inference pricing is not verified here: check LiveKit's pricing page. Optional: direct Cartesia, ElevenLabs (often more natural), Sarvam, Deepgram. Set `CARMEN_TTS` and `CARMEN_TTS_VOICE`; listen to 3 voices on your own phone before choosing.
 
 ## Mumbai test line: setup
 
@@ -77,8 +77,8 @@ The worker reads the caller's number from the SIP participant attribute `sip.pho
 
 | Setting | Default | Notes |
 |---|---|---|
-| `CARMEN_STT_MODEL` | `cartesia/ink-whisper` | Inference STT model id |
-| `CARMEN_STT_LANG` | `hi` | Not confirmed whether Inference STT offers auto-detect for Hinglish; test it. Sarvam path uses `unknown` (auto) |
+| `CARMEN_STT_MODEL` | `deepgram/nova-3` | Inference STT model id |
+| `CARMEN_STT_LANG` | `multi` | Deepgram multilingual mode handles Hindi/English code-switching (worked in a live test with Hinglish). Sarvam path uses `unknown` |
 | `CARMEN_STT_KEYTERMS` | off | Opt-in for Inference (support unconfirmed). On the Sarvam path defaults to Mumbai and Dubai area names, max 50, `saaras:v4` only |
 | `CARMEN_TTS_MODEL` | `cartesia/sonic-3` | Inference TTS model id |
 | `CARMEN_TTS_LANG` | `hi` | Set once per call |
