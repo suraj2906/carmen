@@ -1,6 +1,7 @@
 """Orchestrator: the one place where intake, compliance, brain, booking, channels and CRM meet."""
 from __future__ import annotations
 
+import logging
 import re
 from datetime import datetime, timedelta, timezone
 from typing import Callable
@@ -19,6 +20,8 @@ from .store import Store
 HUMAN_REQUEST = re.compile(r"\b(human|real person|agent|manager|call me|speak to (?:someone|a person)|complain\w*)\b|موظف|شخص حقيقي|اتصل", re.I)
 # Things the bot must never assert. If the model's reply contains one, we hand off instead of sending.
 FORBIDDEN = re.compile(r"\b(guarantee\w*|100\s?%|risk[- ]free|no risk|assured returns?|will (?:double|appreciate)|best price ever)\b", re.I)
+
+log = logging.getLogger("carmen.service")
 
 
 def _utcnow() -> datetime:
@@ -154,13 +157,21 @@ class Service:
         if lead.status == Status.AWAITING_SLOT:
             return self._slot_reply(lead, text)
 
-        turn = self.brain.respond(Context(lead, self.store.history(lead.id), text, self.s.agency_name, self.s.persona))
+        turn = self.brain.respond(Context(lead, self.store.history(lead.id), text, self.s.agency_name, self.s.persona, channel))
         if turn.intent and lead.intent == Intent.UNKNOWN:
             lead.intent = turn.intent
         if turn.language:
             lead.language = turn.language
         lead.qualification.update(turn.updates)
         action, reply = turn.action, turn.reply
+        if action == Action.HANDOFF and not lead.qualification and len(self.store.history(lead.id)) <= 3:
+            # a brain handoff on a first turn with nothing known is almost always a misjudged greeting: stay in the conversation
+            log.warning("brain asked for handoff on first turn (%r); continuing with the rule brain instead", text[:80])
+            fb = RuleBrain().respond(Context(lead, self.store.history(lead.id), text, self.s.agency_name, self.s.persona, channel))
+            turn = fb; action, reply = fb.action, fb.reply
+            lead.qualification.update(fb.updates)
+        if action == Action.HANDOFF:
+            log.info("handoff requested by brain for lead %s: %r", lead.id, reply[:120])
         if reply and FORBIDDEN.search(reply):
             self.store.audit(lead.id, "guardrail_blocked", reply[:200], now)
             action, reply = Action.HANDOFF, tr(lead.language, "handoff")

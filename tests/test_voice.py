@@ -227,3 +227,39 @@ def test_dotenv_loader(tmp_path, monkeypatch):
     v.load_dotenv_file()
     assert os.environ["CARMEN_TEST_DOTENV_A"] == "hello" and os.environ["CARMEN_TEST_DOTENV_B"] == "keep"
     monkeypatch.delenv("CARMEN_TEST_DOTENV_A")
+
+
+def test_first_turn_brain_handoff_is_not_taken_on_a_greeting():
+    """Regression: voice caller said 'Hello? Am I audible?' and got the handoff line."""
+    from carmen.models import Action, AgentTurn
+    class HandoffBrain:
+        def respond(self, ctx):
+            return AgentTurn(reply="", action=Action.HANDOFF)
+    svc, wa, _ = make()
+    svc.brain = HandoffBrain()
+    call = VoiceCall(svc, CALLER); call.start()
+    turn = call.hear("Hello? Am I audible?")
+    assert "passing you to one of our agents" not in turn.speech
+    assert not turn.end_call
+    assert svc.store.latest_lead_by_phone(CALLER).status != Status.HANDOFF
+
+
+def test_claude_brain_voice_prompt_and_logged_failure(caplog):
+    import logging, types
+    from carmen.brain import ClaudeBrain, Context
+    from carmen.models import Lead
+    seen = {}
+    class Boom:
+        class messages:
+            @staticmethod
+            def create(**kw):
+                seen.update(kw); raise RuntimeError("model not found")
+    b = ClaudeBrain.__new__(ClaudeBrain)
+    b.client, b.model = Boom(), "claude-haiku-5-5"
+    from carmen.brain import RuleBrain
+    b.fallback = RuleBrain()
+    ctx = Context(Lead(id=1, phone="+911"), [], "hello", "Test Realty", "Carmen", "voice")
+    with caplog.at_level(logging.ERROR):
+        b.respond(ctx)
+    assert "spoken phone call" in seen["system"] and "NOT handoffs" in seen["system"]
+    assert any("Claude call or reply parsing failed" in r.message for r in caplog.records)
