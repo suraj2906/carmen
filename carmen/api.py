@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from .brain import make_brain
 from .channels import WhatsAppClient, parse_whatsapp_webhook, verify_signature
 from .config import Settings
+from .envfile import load_dotenv_file
 from .intake import parse_form, parse_portal_email
 from .report import render_report, weekly_report
 from .service import Service
@@ -24,7 +25,11 @@ class EmailIn(BaseModel):
 
 
 def build_app(settings: Settings | None = None, service: Service | None = None) -> FastAPI:
+    if settings is None and service is None:
+        load_dotenv_file()                                  # same .env as the voice worker
     s = settings or Settings.from_env()
+    if settings is None:
+        import logging; logging.getLogger("uvicorn.error").info("carmen database: %s", s.db_path)
     svc = service or Service(Store(s.db_path), s, make_brain(s.anthropic_api_key, s.model), WhatsAppClient(s.whatsapp_token, s.whatsapp_phone_number_id))
     app = FastAPI(title="Carmen: AI lead responder for Dubai property", version="0.1.0")
     app.state.service = svc

@@ -122,3 +122,22 @@ Env vars: `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `ANTHROPIC_API
 - **Claude reply format.** The brain asks Claude for its reply through a forced tool call (structured), falls back to plain JSON, parses only the first JSON object, and logs the raw text on failure. The per-turn log says `path=brain:ClaudeBrain:...` or `path=brain:RuleBrain(fallback):...`.
 - **Mishearing short words** (ten/then, buy/bye): default STT is `deepgram/nova-3` + `multi` with built-in property keyterms (buy, rent, bedroom, numbers, AED, area names) and numerals on. Not confirmed: whether nova-3 keyterms apply in `multi` mode on LiveKit Inference. Things to try, one at a time, via env vars: `CARMEN_STT_LANG=en` (English-only callers), `CARMEN_STT_LANG_HINT=en,hi`, `CARMEN_STT_KEYTERMS=` (off) or your own list, and other Inference models (`assemblyai/universal-streaming-multilingual`, `deepgram/flux-general-multi`, `speechmatics/enhanced`, `google/gemini-3.5-transcribe-live`). Which is best for Indian-English accents is not known; compare on the same sentences.
 - **Turn-taking.** `CARMEN_ENDPOINT_MIN` (default 0.9 s, was 0.3) and `CARMEN_ENDPOINT_MAX` (4.0 s); `CARMEN_INTERRUPT_MIN_WORDS`; `CARMEN_TURN_DETECTOR=multilingual` adds LiveKit's semantic end-of-turn model (install `livekit-plugins-turn-detector`, run its `download-files` once). Not run live.
+
+## Run both on one Windows laptop (calls visible in the dashboard)
+
+The voice worker and the web server are two processes that share one SQLite file. Both now load `.env` from the folder they are started in, and `CARMEN_DB` is turned into an absolute path, so they open the same file. Put the file **outside OneDrive** (OneDrive can lock or sync SQLite's `-wal` files mid-write).
+
+`.env` (in the carmen folder), entries you set yourself:
+```
+CARMEN_DB=C:\carmen-data\carmen.db
+CARMEN_ADMIN_PASSWORD=<choose one>
+CARMEN_SESSION_SECRET=<generate: python -c "import secrets; print(secrets.token_urlsafe(32))">
+CARMEN_INTAKE_KEY=<generate the same way; the default "change-me" is a known key>
+```
+Two PowerShell windows, both in the carmen folder:
+```
+.\.venv\Scripts\Activate.ps1
+python -m carmen.voice_agent dev        # window 1
+uvicorn carmen.api:app --port 8000      # window 2
+```
+Open http://localhost:8000/app and sign in as `owner` with `CARMEN_ADMIN_PASSWORD`. Each browser/console test call creates a new lead (source `voice`); open it in Leads to see the transcript. Both processes log `database: <path>` at start; the paths must match.

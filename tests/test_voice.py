@@ -454,3 +454,29 @@ def test_whatsapp_slot_flow_unchanged():
     assert any("1." in o.body for o in wa.sent)                 # numbered list still used on WhatsApp
     svc.handle_inbound(CALLER, "banana"); svc.handle_inbound(CALLER, "what")
     assert svc.store.latest_lead_by_phone(CALLER).status == Status.HANDOFF   # two misses still hand off on WhatsApp
+
+
+def test_voice_call_visible_in_dashboard_through_shared_sqlite_file(tmp_path, monkeypatch):
+    """Voice worker and web server are separate processes with separate Store objects on one file."""
+    from fastapi.testclient import TestClient
+    from carmen.api import build_app
+    db = str(tmp_path / "shared.db")
+    monkeypatch.setenv("CARMEN_DB", db); monkeypatch.setenv("CARMEN_INTAKE_KEY", "k")
+    monkeypatch.setenv("CARMEN_ADMIN_PASSWORD", "pw-1234"); monkeypatch.setenv("CARMEN_ENV_FILE", str(tmp_path / "none.env"))
+    monkeypatch.setenv("CARMEN_TZ", "Asia/Kolkata"); monkeypatch.setenv("CARMEN_DEFAULT_CC", "91")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    web = TestClient(build_app())                                  # the web server process
+    s = Settings(timezone="Asia/Kolkata", default_cc="91", currency="INR", rent_period="monthly", db_path=db)
+    voice_svc = Service(Store(s.db_path), s, whatsapp=WhatsAppClient())   # the voice worker process
+    call = VoiceCall(voice_svc, CALLER); call.start(); call.hear("I want to buy a flat")
+    assert web.post("/auth/login", json={"username": "owner", "password": "pw-1234"}).status_code == 200
+    rows = web.get("/leads").json()
+    assert rows and rows[0]["phone"] == CALLER and rows[0]["source"] == "voice"
+    tr = web.get(f"/leads/{rows[0]['id']}/transcript").json()
+    assert {m["channel"] for m in tr["messages"]} == {"voice"} and any("buy" in m["body"] for m in tr["messages"] if m["dir"] == "in")
+
+
+def test_db_path_is_absolute(monkeypatch):
+    import os
+    monkeypatch.setenv("CARMEN_DB", "relative/carmen.db")
+    assert os.path.isabs(Settings.from_env().db_path)

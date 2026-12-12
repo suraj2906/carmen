@@ -45,6 +45,9 @@ def _dt(s: str | None) -> datetime | None:
 
 class Store:
     def __init__(self, path: str = ":memory:"):
+        if path != ":memory:":
+            import os
+            os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
         self.db = sqlite3.connect(path, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         if path != ":memory:":

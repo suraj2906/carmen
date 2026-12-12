@@ -21,6 +21,7 @@ from livekit.agents import Agent, AgentSession, JobContext, WorkerOptions, cli, 
 from livekit.plugins import cartesia, deepgram, elevenlabs, sarvam, silero
 
 from .brain import make_brain
+from .envfile import load_dotenv_file
 from .channels import WhatsAppClient
 from .config import Settings
 from .service import Service
@@ -28,23 +29,6 @@ from .store import Store
 from .voice_core import VoiceCall
 
 log = logging.getLogger("carmen.voice")
-
-
-def load_dotenv_file() -> None:
-    """Load ./.env (or CARMEN_ENV_FILE) into os.environ without overriding real env vars."""
-    path = os.environ.get("CARMEN_ENV_FILE", ".env")
-    try:
-        from dotenv import load_dotenv
-        load_dotenv(path, override=False)
-        return
-    except ImportError:
-        pass
-    if os.path.exists(path):
-        for line in open(path, encoding="utf-8-sig"):
-            line = line.strip()
-            if line and not line.startswith("#") and "=" in line:
-                k, _, v = line.partition("=")
-                os.environ.setdefault(k.strip(), v.strip().strip("\"'"))
 
 
 load_dotenv_file()                       # before AGENT_NAME / Settings read the environment
@@ -69,6 +53,7 @@ def get_service() -> Service:
     global _service
     if _service is None:
         s = Settings.from_env()
+        log.info("voice worker database: %s", s.db_path)
         _service = Service(Store(s.db_path), s, make_brain(s.anthropic_api_key, s.model),
                            WhatsAppClient(s.whatsapp_token, s.whatsapp_phone_number_id))
     return _service

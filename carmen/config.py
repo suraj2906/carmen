@@ -8,6 +8,11 @@ from zoneinfo import ZoneInfo
 DUBAI = ZoneInfo("Asia/Dubai")
 
 
+def _abs_db(p: str) -> str:
+    """An absolute path, so the API and the voice worker open the same file whatever their working directory."""
+    return p if p == ":memory:" else os.path.abspath(os.path.expanduser(os.path.expandvars(p)))
+
+
 @dataclass
 class Settings:
     db_path: str = "carmen.db"
@@ -51,7 +56,7 @@ class Settings:
     def from_env(cls) -> "Settings":
         e = os.environ.get
         return cls(
-            db_path=e("CARMEN_DB", "carmen.db"),
+            db_path=_abs_db(e("CARMEN_DB", "carmen.db")),
             agency_name=e("CARMEN_AGENCY_NAME", "Example Realty"),
             persona=e("CARMEN_BRAND_PERSONA", "Carmen"),
             anthropic_api_key=e("ANTHROPIC_API_KEY", ""),
