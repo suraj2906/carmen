@@ -6,10 +6,10 @@ from datetime import datetime, timedelta, timezone
 from typing import Callable
 
 from .booking import Calendar, fmt_slot, parse_slot_choice
-from .brain import Brain, Context, RuleBrain, is_hot, missing_fields, opening_message, tr
+from .brain import Brain, Context, RuleBrain, is_hot, missing_fields, opening_message, set_market, tr
 from .channels import Channel, NullDialer, Outbound, VoiceDialer
 from .compliance import Compliance, is_opt_out
-from .config import DUBAI, Settings
+from .config import Settings
 from .crm import CRM, WebhookCRM, lead_summary
 from .followup import is_due, nudge_text
 from .models import TERMINAL, Action, Intent, Lead, Message, Status
@@ -34,6 +34,8 @@ class Service:
         self.crm = crm or WebhookCRM(settings.crm_webhook_url)
         self.dialer = dialer or NullDialer()
         self.clock = clock
+        set_market(settings.currency, settings.rent_period)
+        self._voice = False                       # True while handling a phone call turn
         self.compliance = Compliance(store, settings)
         self.calendar = Calendar(store, settings)
         self.brokers: list[tuple[str, str]] = []
@@ -55,8 +57,11 @@ class Service:
         now = self.clock()
         out = (Outbound(lead.phone, "template", text, template, params or []) if mode == "template" and template
                else Outbound(lead.phone, "text", text))
-        wa_id = self.wa.send(out) if self.wa else "nochannel"
-        self.store.add_message(Message(lead.id, "out", "whatsapp", text, now))
+        if self._voice:                                            # spoken, not sent
+            wa_id = "voice"
+        else:
+            wa_id = self.wa.send(out) if self.wa else "nochannel"
+        self.store.add_message(Message(lead.id, "out", "voice" if self._voice else "whatsapp", text, now))
         lead.last_outbound_at = now
         if lead.first_response_at is None:
             lead.first_response_at = now
@@ -106,7 +111,7 @@ class Service:
         return lead
 
     # ------------------------------------------------------------------ inbound message
-    def handle_inbound(self, phone: str, text: str, wa_id: str = "", name: str = "", media: str = "") -> str | None:
+    def handle_inbound(self, phone: str, text: str, wa_id: str = "", name: str = "", media: str = "", channel: str = "whatsapp") -> str | None:
         """Returns the reply text sent (or None). Safe to call twice with the same wa_id."""
         now = self.clock()
         lead = self.store.latest_lead_by_phone(phone)
@@ -114,9 +119,10 @@ class Service:
             lead = Lead(id=None, phone=phone, name=name, source="whatsapp", language=detect_language(text), created_at=now)
             self.store.save_lead(lead)
             self.crm.push(lead_summary(lead, "lead_created"))
-        if not self.store.add_message(Message(lead.id, "in", "whatsapp", text or f"[{media}]", now, wa_id)):
+        if not self.store.add_message(Message(lead.id, "in", channel, text or f"[{media}]", now, wa_id)):
             return None                                            # webhook retry
-        lead.last_inbound_at = now
+        if channel != "voice":                                     # a phone call does not open the WhatsApp 24h window
+            lead.last_inbound_at = now
         if text and len(text) > 3:
             lead.language = detect_language(text)
         self.store.save_lead(lead)
@@ -185,7 +191,7 @@ class Service:
         lead.offered_slots = [s.isoformat() for s in slots]
         lead.status = Status.AWAITING_SLOT
         self.store.save_lead(lead)
-        listing = "\n".join(f"{i}. {fmt_slot(s)}" for i, s in enumerate(slots, 1))
+        listing = "\n".join(f"{i}. {fmt_slot(s, tz=self.s.tz)}" for i, s in enumerate(slots, 1))
         reply = tr(lead.language, "offer", slots=listing)
         self._send(lead, reply)
         self.crm.push(lead_summary(lead, "lead_qualified", {"hot": is_hot(lead)}))
@@ -194,7 +200,7 @@ class Service:
     def _slot_reply(self, lead: Lead, text: str) -> str:
         now = self.clock()
         slots = [datetime.fromisoformat(s) for s in lead.offered_slots]
-        chosen = parse_slot_choice(text, slots)
+        chosen = parse_slot_choice(text, slots, self.s.tz)
         if chosen is None:
             misses = int(lead.qualification.get("_slot_misses", 0)) + 1
             lead.qualification["_slot_misses"] = misses
@@ -211,7 +217,7 @@ class Service:
         lead.status = Status.BOOKED
         lead.qualification.pop("_slot_misses", None)
         self.store.save_lead(lead)
-        when = fmt_slot(chosen)
+        when = fmt_slot(chosen, tz=self.s.tz)
         reply = tr(lead.language, "booked", when=when, agent=lead.assigned_agent or "our agent")
         self._send(lead, reply)
         self.store.audit(lead.id, "booked", chosen.isoformat(), now)
@@ -223,7 +229,7 @@ class Service:
     def run_followups(self) -> int:
         now, sent = self.clock(), 0
         for lead in self.store.all_leads():
-            if not is_due(lead, now):
+            if not lead.phone.startswith("+") or not is_due(lead, now, self.s.tz):
                 continue
             dec = self.compliance.check_whatsapp(lead, now)
             if not dec.allowed:
@@ -242,3 +248,18 @@ class Service:
             self.store.save_lead(lead)
             sent += 1
         return sent
+
+    # ------------------------------------------------------------------ voice helpers
+    def confirm_booking_whatsapp(self, lead: Lead, when: str) -> None:
+        """After a booking made on a call, send the confirmation to the caller's WhatsApp.
+        A call does not open the 24h window, so this goes out as an approved template."""
+        dec = self.compliance.check_whatsapp(lead, self.clock(), reply_to_inbound=True)
+        if not dec.allowed:
+            return
+        first = lead.name.split(" ")[0] if lead.name else "there"
+        text = tr(lead.language, "booked", when=when, agent=lead.assigned_agent or "our agent")
+        was, self._voice = self._voice, False
+        try:
+            self._send(lead, text, template=self.s.confirm_template, params=[first, when, lead.assigned_agent or "our agent"], mode=dec.mode)
+        finally:
+            self._voice = was

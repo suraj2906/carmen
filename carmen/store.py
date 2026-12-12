@@ -47,6 +47,8 @@ class Store:
     def __init__(self, path: str = ":memory:"):
         self.db = sqlite3.connect(path, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
+        if path != ":memory:":
+            self.db.execute("PRAGMA journal_mode=WAL")      # API process and voice worker share the file
         self.db.executescript(SCHEMA)
 
     # ---- leads

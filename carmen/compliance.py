@@ -13,7 +13,7 @@ import re
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta
 
-from .config import DUBAI, Settings
+from .config import Settings
 from .models import Lead, Status
 from .store import Store
 
@@ -37,10 +37,6 @@ class Decision:
     retry_at: datetime | None = None
 
 
-def _local(ts: datetime) -> datetime:
-    return ts.astimezone(DUBAI)
-
-
 def _in_window(t: time, start: time, end: time) -> bool:
     if start <= end:
         return start <= t < end
@@ -48,7 +44,7 @@ def _in_window(t: time, start: time, end: time) -> bool:
 
 
 def next_voice_window(now: datetime, s: Settings) -> datetime:
-    n = _local(now)
+    n = now.astimezone(s.tz)
     start, end = s.voice_window
     if n.time() < start:
         return n.replace(hour=start.hour, minute=start.minute, second=0, microsecond=0)
@@ -59,7 +55,7 @@ def next_voice_window(now: datetime, s: Settings) -> datetime:
 
 def next_messaging_time(now: datetime, s: Settings) -> datetime:
     q_start, q_end = s.messaging_quiet
-    n = _local(now)
+    n = now.astimezone(s.tz)
     if not _in_window(n.time(), q_start, q_end):
         return n
     nxt = n.replace(hour=q_end.hour, minute=q_end.minute, second=0, microsecond=0)
@@ -82,7 +78,7 @@ class Compliance:
         if reply_to_inbound:
             return Decision(True, "reply_to_inbound", mode)
         nxt = next_messaging_time(now, self.s)
-        if nxt > _local(now) + timedelta(seconds=1):
+        if nxt > now.astimezone(self.s.tz) + timedelta(seconds=1):
             return Decision(False, "quiet_hours", mode, retry_at=nxt)
         return Decision(True, "ok", mode)
 
@@ -91,12 +87,12 @@ class Compliance:
             return Decision(False, "voice_disabled_pending_legal_review")
         if lead.status == Status.OPTED_OUT or self.store.in_dnc(lead.phone):
             return Decision(False, "opted_out")
-        local = _local(now)
+        local = now.astimezone(self.s.tz)
         start, end = self.s.voice_window
         if not (start <= local.time() < end):
             return Decision(False, "outside_09_18_dubai", retry_at=next_voice_window(now, self.s))
         calls = self.store.touches(lead.id, "call")
-        today = [t for t, _ in calls if _local(t).date() == local.date()]
+        today = [t for t, _ in calls if t.astimezone(self.s.tz).date() == local.date()]
         if len(today) >= self.s.voice_max_per_day:
             return Decision(False, "daily_cap", retry_at=next_voice_window(now + timedelta(days=1), self.s))
         week = [(t, a) for t, a in calls if now - t < timedelta(days=7)]

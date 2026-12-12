@@ -1,0 +1,146 @@
+import asyncio
+from datetime import datetime, timedelta, timezone
+
+from carmen.booking import parse_slot_choice
+from carmen.brain import parse_budget
+from carmen.channels import WhatsAppClient
+from carmen.config import Settings
+from carmen.models import Status
+from carmen.phone import normalize_phone
+from carmen.service import Service
+from carmen.store import Store
+from carmen.voice_core import VoiceCall, normalize_transcript, speakable
+
+UTC = timezone.utc
+IST = timedelta(hours=5, minutes=30)
+AGENT_PHONE = "+919000000001"       # stand-in for the owner's phone
+CALLER = "+919000000002"            # stand-in for the tester
+
+
+def mumbai(h=11, mi=0):
+    return datetime(2026, 12, 14, h, mi, tzinfo=UTC) - IST             # Mon 14 Dec, IST wall clock
+
+
+def make(now=None, **kw):
+    t = {"now": now or mumbai(11)}
+    s = Settings(timezone="Asia/Kolkata", default_cc="91", currency="INR", rent_period="monthly",
+                 brokers=f"Owner:{AGENT_PHONE}", agency_name="Test Realty", **kw)
+    wa = WhatsAppClient()
+    return Service(Store(), s, whatsapp=wa, clock=lambda: t["now"]), wa, t
+
+
+def test_india_phone_and_units():
+    assert normalize_phone("098200 12345", "91") == "+919820012345"
+    assert normalize_phone("9820012345", "91") == "+919820012345"
+    assert normalize_phone("+91 98200 12345", "91") == "+919820012345"
+    assert normalize_phone("12345", "91") is None and normalize_phone("5820012345", "91") is None
+    assert normalize_phone("0501234567", "971") == "+971501234567"        # UAE unchanged
+    assert parse_budget("80 lakh") == 8_000_000 and parse_budget("1.5 crore") == 15_000_000
+
+
+def test_speakable_and_transcript():
+    s = speakable("1. Tue 15 Dec, 10:00 AM\n2. Wed 16 Dec, 1:00 PM\nReply with 1, 2 or 3, or suggest another time.")
+    assert "Option 1: Tuesday 15 December, 10 AM" in s and "Say one, two or three" in s and "\n" not in s
+    assert normalize_transcript("Um, 10 a.m. works") == "10 am works"
+
+
+def test_spoken_slot_choices():
+    slots = [datetime(2026, 12, 15, 10, tzinfo=UTC), datetime(2026, 12, 15, 12, tzinfo=UTC), datetime(2026, 12, 16, 10, tzinfo=UTC)]
+    for said, idx in [("option two", 1), ("the second one", 1), ("two", 1), ("number three please", 2), ("first", 0)]:
+        assert parse_slot_choice(said, slots, timezone.utc) == slots[idx], said
+
+
+def test_call_flow_books_and_confirms_on_whatsapp():
+    svc, wa, t = make()
+    call = VoiceCall(svc, "9000000002", "+912200000000")
+    g = call.start()
+    assert "virtual assistant" in g.speech and "recorded" in g.speech and not g.end_call
+    lead = svc.store.latest_lead_by_phone(CALLER)
+    assert lead.source == "voice" and lead.phone == CALLER
+    # the call must not open the WhatsApp 24h window
+    r = call.hear("I want to buy a flat")
+    assert "budget" in r.speech.lower() and "INR" in r.speech
+    r = call.hear("around 1.5 crore, in Bandra, moving next month, I will take a mortgage")
+    assert svc.store.get_lead(lead.id).qualification["area"] == "Bandra"
+    r = call.hear("two bedroom")
+    assert "Option 1:" in r.speech and not r.end_call
+    assert svc.store.get_lead(lead.id).last_inbound_at is None
+    r = call.hear("option two")
+    assert r.end_call and "WhatsApp" in r.speech
+    assert svc.store.get_lead(lead.id).status == Status.BOOKED
+    # nothing was sent over WhatsApp during the call except: broker alert + caller confirmation template
+    kinds = [(o.to, o.kind) for o in wa.sent]
+    assert (AGENT_PHONE, "text") in kinds
+    assert (CALLER, "template") in kinds
+    assert any(o.template == svc.s.confirm_template for o in wa.sent)
+    chans = {m.channel for m in svc.store.history(lead.id)}
+    assert "voice" in chans
+    call.end(); call.end()
+    assert sum(a["event"] == "call_ended" for a in svc.store.audit_log(lead.id)) == 1
+
+
+def test_free_text_area_and_no_infinite_loop():
+    svc, wa, t = make()
+    call = VoiceCall(svc, CALLER); call.start()
+    call.hear("I want to rent")
+    call.hear("45k a month")
+    r = call.hear("somewhere near Kandivali station")
+    assert "bedrooms" in r.speech.lower() or "area" not in r.speech.lower()
+    r = call.hear("Mulund West")   # unknown area name, still accepted as free text
+    assert svc.store.latest_lead_by_phone(CALLER).qualification.get("area")
+
+
+def test_opt_out_and_returning_opted_out_caller():
+    svc, wa, t = make()
+    call = VoiceCall(svc, CALLER); call.start()
+    r = call.hear("please stop calling me")
+    assert r.end_call and svc.store.in_dnc(CALLER)
+    again = VoiceCall(svc, CALLER).start()
+    assert again.end_call and "virtual assistant" not in again.speech
+
+
+def test_anonymous_caller_ends_politely():
+    svc, wa, _ = make()
+    g = VoiceCall(svc, "", "+912200000000").start()
+    assert g.end_call and "WhatsApp" in g.speech and not svc.store.all_leads()
+
+
+def test_voice_lead_followed_up_on_whatsapp_as_template():
+    svc, wa, t = make()
+    call = VoiceCall(svc, CALLER); call.start(); call.hear("I want to rent"); call.end()
+    t["now"] = mumbai(15)                                   # 4h later, daytime
+    assert svc.run_followups() == 1
+    assert wa.sent[-1].kind == "template" and wa.sent[-1].to == CALLER
+
+
+def test_quiet_hours_follow_configured_timezone():
+    svc, wa, t = make(mumbai(19))                           # lead at 19:00 IST -> +3h = 22:00 IST, quiet
+    call = VoiceCall(svc, CALLER); call.start()
+    t["now"] = mumbai(22, 30); assert svc.run_followups() == 0
+    t["now"] = mumbai(8, 30) + timedelta(days=1); assert svc.run_followups() == 1
+
+
+def test_agent_llm_node_uses_service():
+    from livekit.agents import llm
+    from carmen.voice_agent import CarmenAgent, last_user_text
+    svc, wa, _ = make()
+    call = VoiceCall(svc, CALLER); call.start()
+    agent = CarmenAgent(call)
+    ctx = llm.ChatContext()
+    ctx.add_message(role="assistant", content="Hello")
+    ctx.add_message(role="user", content="I want to rent a flat")
+    assert last_user_text(ctx) == "I want to rent a flat"
+    out = asyncio.run(agent.llm_node(ctx, [], None))
+    assert "budget" in out.lower()
+    # ends after final sentence
+    ctx.add_message(role="user", content="stop"); out = asyncio.run(agent.llm_node(ctx, [], None))
+    assert agent._ending
+
+
+def test_tts_stt_builders(monkeypatch):
+    monkeypatch.setenv("CARTESIA_API_KEY", "x"); monkeypatch.setenv("ELEVEN_API_KEY", "x"); monkeypatch.setenv("DEEPGRAM_API_KEY", "x")
+    from carmen import voice_agent as v
+    assert type(v.build_stt()).__name__ == "STT"
+    assert "cartesia" in type(v.build_tts()).__module__
+    monkeypatch.setenv("CARMEN_TTS", "elevenlabs")
+    assert "elevenlabs" in type(v.build_tts()).__module__

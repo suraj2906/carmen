@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 from statistics import median
 
 from .brain import missing_fields
-from .config import DUBAI, Settings
+from .config import Settings
 from .models import Status
 from .store import Store
 
@@ -15,7 +15,7 @@ def weekly_report(store: Store, settings: Settings, now: datetime) -> dict:
     leads = [l for l in store.all_leads() if l.created_at and l.created_at >= since]
     resp = [(l.first_response_at - l.created_at).total_seconds() for l in leads if l.first_response_at and l.created_at]
     start, end = settings.voice_window            # reuse office-hours definition
-    after_hours = [l for l in leads if not (start <= l.created_at.astimezone(DUBAI).time() < end)]
+    after_hours = [l for l in leads if not (start <= l.created_at.astimezone(settings.tz).time() < end)]
     qualified = [l for l in leads if not missing_fields(l) and l.intent.value != "unknown"]
     by = lambda st: sum(1 for l in leads if l.status == st)
     return {

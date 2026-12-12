@@ -39,7 +39,7 @@ def build_app(settings: Settings | None = None, service: Service | None = None) 
 
     @app.post("/intake/email", dependencies=[Depends(require_key)])
     def intake_email(body: EmailIn) -> dict[str, Any]:
-        lead = parse_portal_email(body.subject, body.body, body.sender)
+        lead = parse_portal_email(body.subject, body.body, body.sender, s.default_cc)
         if lead is None:
             raise HTTPException(422, "no usable phone number in enquiry; route to a human")
         lead = svc.handle_new_lead(lead)
@@ -47,7 +47,7 @@ def build_app(settings: Settings | None = None, service: Service | None = None) 
 
     @app.post("/intake/form", dependencies=[Depends(require_key)])
     def intake_form(payload: dict[str, Any]) -> dict[str, Any]:
-        lead = parse_form(payload)
+        lead = parse_form(payload, s.default_cc)
         if lead is None:
             raise HTTPException(422, "no usable phone number")
         lead = svc.handle_new_lead(lead)

@@ -6,6 +6,11 @@ import re
 _DIGITS = re.compile(r"\D+")
 
 
+_NAT_LEN = {"971": 9, "91": 10}
+_NAT_FIRST = {"971": "2345679", "91": "6789"}
+_MOBILE_FIRST = {"971": "5", "91": "6789"}
+
+
 def normalize_phone(raw: str, default_cc: str = "971") -> str | None:
     """Return E.164 (+<cc><number>) or None if it cannot be a valid number.
 
@@ -21,19 +26,20 @@ def normalize_phone(raw: str, default_cc: str = "971") -> str | None:
         return None
     if d.startswith("00"):
         d, plus = d[2:], True
+    n_len, first, mobile = _NAT_LEN.get(default_cc), _NAT_FIRST.get(default_cc, ""), _MOBILE_FIRST.get(default_cc, "")
     if plus:
         pass
-    elif d.startswith("0") and len(d) == 10:      # 0501234567
+    elif n_len and d.startswith("0") and len(d) == n_len + 1:   # 0501234567 / 09820012345
         d = default_cc + d[1:]
-    elif len(d) == 9 and d.startswith("5"):       # 501234567
+    elif n_len and len(d) == n_len and d[0] in mobile:          # 501234567 / 9820012345
         d = default_cc + d
     elif d.startswith(default_cc):
         pass
     else:
         return None  # ambiguous, don't guess
-    if d.startswith(default_cc):
+    if d.startswith(default_cc) and n_len:
         national = d[len(default_cc):]
-        if not (len(national) == 9 and national[0] in "2345679"):
+        if not (len(national) == n_len and national[0] in first):
             return None
     elif not (8 <= len(d) <= 15):
         return None

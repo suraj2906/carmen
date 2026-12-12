@@ -12,7 +12,7 @@ Open `demo/index.html` in a browser (or the published page): a browser-only simu
 python3 -m venv .venv && . .venv/bin/activate
 pip install -e ".[dev,llm]"
 python -m carmen.cli demo      # portal email -> WhatsApp chat -> viewing booked
-python -m pytest -q            # 36 tests
+python -m pytest -q            # 47 tests
 ```
 
 ## Run the service
@@ -29,8 +29,11 @@ uvicorn carmen.api:app --port 8000
 | `POST /jobs/followups` | call every ~5 minutes from cron |
 | `GET /leads`, `/leads/{id}/transcript`, `/report/weekly?text=true` | broker and owner views |
 
+## Voice (inbound, LiveKit)
+`carmen/voice_core.py` + `carmen/voice_agent.py`: callers talk to the same service over LiveKit SIP with Deepgram STT and Cartesia or ElevenLabs TTS. Runbook and Mumbai test script: `docs/06-voice-livekit.md`. Not yet run against live vendors.
+
 ## Layout
 `carmen/` code (intake, brain, compliance, booking, followup, channels, crm, service, api) · `tests/` · `docs/` teardown, spec, compliance, GTM, 30-day plan.
 
 ## Status
-Working, tested MVP of the loop. **Not built:** voice calling (deliberately off pending legal review), dashboard UI, multi-tenant billing, real portal email formats (verify in week 1). Nothing here is legal advice.
+Working, tested MVP of the loop. **Not built:** outbound voice calling (deliberately off pending legal review), dashboard UI, multi-tenant billing, real portal email formats (verify in week 1). Nothing here is legal advice.

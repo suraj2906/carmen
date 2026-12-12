@@ -21,6 +21,11 @@ class Settings:
     whatsapp_verify_token: str = "change-me"
     first_touch_template: str = "lead_first_touch"
     nudge_template: str = "lead_nudge"
+    timezone: str = "Asia/Dubai"   # IANA zone for quiet hours, windows, slots
+    default_cc: str = "971"        # country code assumed for numbers written locally
+    currency: str = "AED"          # shown in questions to the customer
+    rent_period: str = "yearly"    # UAE rents are quoted yearly; India monthly
+    confirm_template: str = "viewing_confirmation"
     brokers: str = ""            # "Name:+9715...,Name2:+9715..." round-robin
     voice_enabled: bool = False
     crm_webhook_url: str = ""
@@ -38,6 +43,10 @@ class Settings:
     viewing_minutes: int = 60
     min_lead_hours: int = 3
 
+    @property
+    def tz(self) -> ZoneInfo:
+        return ZoneInfo(self.timezone)
+
     @classmethod
     def from_env(cls) -> "Settings":
         e = os.environ.get
@@ -54,6 +63,11 @@ class Settings:
             first_touch_template=e("WHATSAPP_FIRST_TOUCH_TEMPLATE", "lead_first_touch"),
             nudge_template=e("WHATSAPP_NUDGE_TEMPLATE", "lead_nudge"),
             brokers=e("CARMEN_BROKERS", ""),
+            currency=e("CARMEN_CURRENCY", "AED"),
+            rent_period=e("CARMEN_RENT_PERIOD", "yearly"),
+            confirm_template=e("WHATSAPP_CONFIRM_TEMPLATE", "viewing_confirmation"),
+            timezone=e("CARMEN_TZ", "Asia/Dubai"),
+            default_cc=e("CARMEN_DEFAULT_CC", "971"),
             voice_enabled=e("CARMEN_VOICE_ENABLED", "false").lower() == "true",
             crm_webhook_url=e("CARMEN_CRM_WEBHOOK_URL", ""),
             intake_key=e("CARMEN_INTAKE_KEY", "change-me"),

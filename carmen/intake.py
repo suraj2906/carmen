@@ -45,7 +45,7 @@ def detect_intent(text: str, subject: str = "") -> Intent:
     return Intent.UNKNOWN
 
 
-def parse_portal_email(subject: str, body: str, sender: str = "") -> Lead | None:
+def parse_portal_email(subject: str, body: str, sender: str = "", default_cc: str = "971") -> Lead | None:
     fields: dict[str, str] = {}
     for line in body.splitlines():
         m = re.match(r"\s*([A-Za-z][A-Za-z \-]{1,30})\s*[:\-–]\s*(.+?)\s*$", line)
@@ -53,10 +53,10 @@ def parse_portal_email(subject: str, body: str, sender: str = "") -> Lead | None
             key = _LABEL_TO_KEY.get(m.group(1).strip().lower())
             if key and key not in fields:
                 fields[key] = m.group(2)
-    phone = normalize_phone(fields.get("phone", ""))
+    phone = normalize_phone(fields.get("phone", ""), default_cc)
     if not phone:
         for cand in _PHONE_IN_TEXT.findall(body):
-            phone = normalize_phone(cand)
+            phone = normalize_phone(cand, default_cc)
             if phone:
                 break
     if not phone:
@@ -71,7 +71,7 @@ def parse_portal_email(subject: str, body: str, sender: str = "") -> Lead | None
     )
 
 
-def parse_form(payload: dict[str, Any]) -> Lead | None:
+def parse_form(payload: dict[str, Any], default_cc: str = "971") -> Lead | None:
     """Website / CRM JSON. Accepts common key spellings."""
     def pick(*keys: str) -> str:
         for k in keys:
@@ -79,7 +79,7 @@ def parse_form(payload: dict[str, Any]) -> Lead | None:
                 if kk.lower().replace("-", "_") == k and v:
                     return str(v)
         return ""
-    phone = normalize_phone(pick("phone", "mobile", "phone_number", "tel"))
+    phone = normalize_phone(pick("phone", "mobile", "phone_number", "tel"), default_cc)
     if not phone:
         return None
     msg = pick("message", "comments", "notes", "enquiry")

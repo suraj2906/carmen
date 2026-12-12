@@ -52,8 +52,8 @@ WhatsApp inbound webhook        --/                      |  \--> Brain (Claude |
 cron every 5 min --> /jobs/followups
 ```
 
-## Voice (not built, by design)
-`VoiceDialer` is an interface with a `NullDialer`. When counsel confirms the position on calling people who just submitted an enquiry, add a Retell / Vapi / LiveKit adapter that (1) calls only after `check_voice` allows it, (2) uses a number registered to the agency's licence, (3) writes every attempt to `touches`. Arabic speech candidates from the research doc: Maqsam, CNTXT Munsit.
+## Voice
+**Inbound calls are built** on LiveKit (`docs/06-voice-livekit.md`). **Outbound is not, by design.** `VoiceDialer` is an interface with a `NullDialer`. When counsel confirms the position on calling people who just submitted an enquiry, add a Retell / Vapi / LiveKit adapter that (1) calls only after `check_voice` allows it, (2) uses a number registered to the agency's licence, (3) writes every attempt to `touches`. Arabic speech candidates from the research doc: Maqsam, CNTXT Munsit.
 
 ## Backlog from the competitor evidence
 - Ask whether the buyer is in Dubai or abroad (Neyox asks it) and store it.

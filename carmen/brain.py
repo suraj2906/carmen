@@ -16,7 +16,15 @@ from typing import Any, Protocol
 from .models import QUAL_FIELDS, Action, AgentTurn, Intent, Lead, Message
 from .phone import detect_language
 
+MARKET = {"cur": "AED", "period": "yearly"}
+
+
+def set_market(currency: str, rent_period: str) -> None:
+    MARKET["cur"], MARKET["period"] = currency, rent_period
+
+
 AREAS = [
+    "bandra", "andheri", "powai", "worli", "juhu", "lower parel", "thane", "navi mumbai", "malad", "goregaon", "borivali", "chembur", "colaba", "kandivali",
     "dubai marina", "marina", "jvc", "jumeirah village circle", "jvt", "downtown", "business bay", "palm jumeirah", "palm",
     "jlt", "jumeirah lakes towers", "dubai hills", "creek harbour", "arjan", "al furjan", "damac hills", "mbr city",
     "meydan", "sports city", "silicon oasis", "dso", "discovery gardens", "motor city", "town square", "dubai south",
@@ -30,10 +38,12 @@ _NUM = r"(\d{1,3}(?:[,\s]\d{3})+|\d+(?:\.\d+)?)"
 
 def parse_budget(text: str) -> int | None:
     t = text.lower().replace("aed", " ").replace("dhs", " ").replace("dh", " ")
-    m = re.search(_NUM + r"\s*(m|mn|million|k|thousand)\b", t)
+    m = re.search(_NUM + r"\s*(m|mn|million|k|thousand|lakhs?|lacs?|crores?|cr)\b", t)
     if m:
         n = float(re.sub(r"[,\s]", "", m.group(1)))
-        mult = 1_000_000 if m.group(2) in {"m", "mn", "million"} else 1_000
+        unit = m.group(2)
+        mult = (1_000_000 if unit in {"m", "mn", "million"} else 10_000_000 if unit.startswith(("crore", "cr"))
+                else 100_000 if unit.startswith(("lakh", "lac")) else 1_000)
         return int(n * mult)
     m = re.search(r"(?:budget|around|about|up to|max|maximum)\D{0,12}" + _NUM, t)
     if m:
@@ -120,9 +130,9 @@ def is_hot(lead: Lead) -> bool:
 T = {
     "en": {
         "opening_buy": "Hi {name}, this is {persona} from {agency}. Thanks for your enquiry{ref}. I can help with details and set up a viewing. What area and budget are you looking at?",
-        "opening_rent": "Hi {name}, this is {persona} from {agency}. Thanks for your enquiry{ref}. I can help with details and set up a viewing. What's your yearly budget and preferred area?",
+        "opening_rent": "Hi {name}, this is {persona} from {agency}. Thanks for your enquiry{ref}. I can help with details and set up a viewing. What's your {period} budget and preferred area?",
         "opening_unknown": "Hi {name}, this is {persona} from {agency}. Thanks for your enquiry{ref}. Are you looking to buy or to rent?",
-        "q_budget_aed": "What budget range do you have in mind (in AED)?",
+        "q_budget_aed": "What budget range do you have in mind (in {cur})?",
         "q_bedrooms": "How many bedrooms do you need?",
         "q_area": "Which area or community do you prefer?",
         "q_timeline": "When are you hoping to move or purchase?",
@@ -137,9 +147,9 @@ T = {
     },
     "ar": {
         "opening_buy": "مرحباً {name}، معك {persona} من {agency}. شكراً لاستفسارك{ref}. يسعدني مساعدتك وترتيب موعد معاينة. ما المنطقة والميزانية التي تفضلها؟",
-        "opening_rent": "مرحباً {name}، معك {persona} من {agency}. شكراً لاستفسارك{ref}. يسعدني مساعدتك وترتيب موعد معاينة. ما ميزانيتك السنوية والمنطقة المفضلة؟",
+        "opening_rent": "مرحباً {name}، معك {persona} من {agency}. شكراً لاستفسارك{ref}. يسعدني مساعدتك وترتيب موعد معاينة. ما ميزانيتك والمنطقة المفضلة؟",
         "opening_unknown": "مرحباً {name}، معك {persona} من {agency}. شكراً لاستفسارك{ref}. هل تبحث عن شراء أم إيجار؟",
-        "q_budget_aed": "ما هي ميزانيتك بالدرهم؟",
+        "q_budget_aed": "ما هي ميزانيتك ({cur})؟",
         "q_bedrooms": "كم عدد غرف النوم المطلوبة؟",
         "q_area": "ما المنطقة المفضلة لديك؟",
         "q_timeline": "متى تخطط للانتقال أو الشراء؟",
@@ -157,6 +167,8 @@ T = {
 
 def tr(lang: str, key: str, **kw: Any) -> str:
     table = T.get(lang, T["en"])
+    kw.setdefault("cur", MARKET["cur"])
+    kw.setdefault("period", MARKET["period"])
     return table.get(key, T["en"][key]).format(**kw)
 
 
@@ -193,6 +205,12 @@ class RuleBrain:
             elif re.search(r"\b(buy|purchase|sale|invest)\b|شراء|تمليك", t):
                 intent = Intent.BUY
         updates = extract_all(ctx.inbound, intent)
+        # Free-text area: if we are waiting for the area and the reply is short and has no digits, take it as is.
+        pending = missing_fields(Lead(**{**lead.__dict__, "intent": intent, "qualification": lead.qualification}))
+        if pending[:1] == ["area"] and not updates:
+            raw = ctx.inbound.strip(" .,!?")
+            if 2 <= len(raw) <= 40 and not re.search(r"\d", raw) and not re.search(r"\b(yes|no|ok|okay|maybe|hello|hi)\b", raw, re.I):
+                updates["area"] = raw.title()
         merged = Lead(**{**lead.__dict__, "intent": intent, "qualification": {**lead.qualification, **updates}})
         miss = missing_fields(merged)
         if intent == Intent.UNKNOWN:

@@ -36,20 +36,20 @@ NUDGES = {
 }
 
 
-def due_time(lead: Lead, step: int) -> datetime | None:
+def due_time(lead: Lead, step: int, tz=DUBAI) -> datetime | None:
     if lead.created_at is None or step >= len(STEPS):
         return None
     unit, n, hour = STEPS[step]
-    base = lead.created_at.astimezone(DUBAI)
+    base = lead.created_at.astimezone(tz)
     if unit == "hours":
         return base + timedelta(hours=n)
     return (base + timedelta(days=n)).replace(hour=hour, minute=0, second=0, microsecond=0)
 
 
-def is_due(lead: Lead, now: datetime) -> bool:
+def is_due(lead: Lead, now: datetime, tz=DUBAI) -> bool:
     if lead.status in TERMINAL or lead.id is None:
         return False
-    d = due_time(lead, lead.followup_step)
+    d = due_time(lead, lead.followup_step, tz)
     if d is None:
         return False
     # A reply after our last outbound means the lead owes us nothing and we owe them a reply: don't nudge.
