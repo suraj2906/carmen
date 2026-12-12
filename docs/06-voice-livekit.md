@@ -141,3 +141,5 @@ python -m carmen.voice_agent dev        # window 1
 uvicorn carmen.api:app --port 8000      # window 2
 ```
 Open http://localhost:8000/app and sign in as `owner` with `CARMEN_ADMIN_PASSWORD`. Each browser/console test call creates a new lead (source `voice`); open it in Leads to see the transcript. Both processes log `database: <path>` at start; the paths must match.
+
+Update: speed, Hinglish, turn-taking, call log and the off-by-default outbound features are described in `09-voice-improvements.md`. Outbound calling is wired but off.

@@ -101,3 +101,33 @@ services:
         value: cartesia/sonic-3
       - key: CARMEN_TTS_LANG
         value: hi
+      # ---- voice improvements (docs/09-voice-improvements.md). Defaults are safe; the risky features are off.
+      - key: CARMEN_TURN_DETECTOR
+        value: multilingual
+      - key: CARMEN_INTERRUPTION
+        value: adaptive
+      - key: CARMEN_NOISE
+        value: bvc_telephony
+      - key: CARMEN_LISTINGS_FILE
+        value: data/listings.sample.csv
+      - key: CARMEN_LIVE_TRANSFER
+        value: "false"
+      - key: CARMEN_CALL_SUMMARY
+        value: "false"
+      - key: CARMEN_RECORD_CALLS
+        value: "false"
+      - key: CARMEN_CALLBACK_NEW_LEADS
+        value: "false"
+      - key: CARMEN_CALLBACK_QUEUE
+        value: "false"
+      # Optional, enter on Render only if you switch the feature on:
+      - key: SARVAM_API_KEY
+        sync: false
+      - key: CARMEN_SIP_OUTBOUND_TRUNK_ID
+        sync: false
+      - key: CARMEN_RECORDING_S3_BUCKET
+        sync: false
+      - key: CARMEN_RECORDING_S3_ACCESS_KEY
+        sync: false
+      - key: CARMEN_RECORDING_S3_SECRET
+        sync: false

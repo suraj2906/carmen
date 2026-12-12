@@ -30,10 +30,12 @@ uvicorn carmen.api:app --port 8000
 | `GET /leads`, `/leads/{id}/transcript`, `/report/weekly?text=true` | broker and owner views |
 
 ## Dashboard
-Broker web app at `/app` (login, Dashboard, Leads with conversation drawer, Viewings calendar), served by the same FastAPI process. Details: `docs/08-dashboard.md`.
+Broker web app at `/app` (login, Dashboard, Leads with conversation drawer, Calls log, Viewings calendar), served by the same FastAPI process. Details: `docs/08-dashboard.md`.
 
 ## Voice (inbound, LiveKit)
 `carmen/voice_core.py` + `carmen/voice_agent.py`: callers talk to the same service over LiveKit SIP with STT and TTS through LiveKit Inference by default (Cartesia models, billed via LiveKit; Sarvam, Deepgram, direct Cartesia and ElevenLabs selectable). Runbook and Mumbai test script: `docs/06-voice-livekit.md`. Not yet run against live vendors.
+
+Speed, Hinglish, turn-taking, call log, transfer, summaries, recording and callbacks: `docs/09-voice-improvements.md` (the risky ones are off by default).
 
 ## Deploy
 `render.yaml` + `docs/07-deploy-render.md`: one Render web service (singapore) running the API and the voice worker on a shared disk.

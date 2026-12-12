@@ -5,6 +5,8 @@
 set -u
 
 if [ -n "${LIVEKIT_URL:-}" ] && [ -n "${LIVEKIT_API_KEY:-}" ] && [ -n "${LIVEKIT_API_SECRET:-}" ]; then
+  # model files for the turn detector and noise filter; harmless to fail (Carmen falls back to silence timing)
+  python -m carmen.voice_agent download-files || echo "download-files failed: using fallbacks" >&2
   (
     while true; do
       python -m carmen.voice_agent start

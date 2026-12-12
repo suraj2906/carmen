@@ -64,3 +64,5 @@ Optional, not in the blueprint: `CARMEN_STT_MODE`, `CARMEN_STT_KEYTERMS`. Only i
 ## Not verified
 
 The blueprint parses as YAML and `start_all.sh` was run locally (API healthy with and without LiveKit variables). It was **not** validated against Render's schema or deployed. Check in Render: the `standard` plan size is enough for the voice worker, `PYTHON_VERSION` 3.12.8 is accepted, and persistent disks are available on your plan.
+
+New optional settings (Sarvam, recording, SIP trunk) are listed in `.env.example` and `09-voice-improvements.md`; secrets go in the Render dashboard only.
