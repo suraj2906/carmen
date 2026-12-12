@@ -67,9 +67,9 @@ function polish() {
 // ---------- login
 function loginView() {
   $('#root').innerHTML = `<div class="login"><form class="dark" id="lf"><h1>Carmen</h1><p class="sub">Your AI lead responder. Sign in to see who she is talking to.</p>
-  <label>Username</label><input name="u" autocomplete="username" required>
-  <label>Password</label><input name="p" type="password" autocomplete="current-password" required>
-  <div class="err" id="err"></div><button class="btn">Sign in</button></form></div>`;
+  <label for="lu">Username</label><input id="lu" name="u" autocomplete="username" spellcheck="false" autocapitalize="none" required>
+  <label for="lp">Password</label><input id="lp" name="p" type="password" autocomplete="current-password" required>
+  <div class="err" id="err" role="alert"></div><button class="btn">Sign in</button></form></div>`;
   $('#lf').onsubmit = async e => { e.preventDefault(); const f = new FormData(e.target);
     try { await api('/auth/login', {method: 'POST', body: JSON.stringify({username: f.get('u'), password: f.get('p')})}); state.me = await api('/me'); location.hash = '#/dashboard'; render(); }
     catch (x) { $('#err').textContent = x.message; } };
@@ -79,15 +79,15 @@ function loginView() {
 const NAV = [['dashboard', 'Dashboard'], ['leads', 'Leads'], ['viewings', 'Viewings']];
 function shell(route, html) {
   const m = state.me;
-  $('#root').innerHTML = `<div class="app"><aside class="side"><div class="brand"><i></i>${esc(m.persona)}</div><nav class="nav">
-  ${NAV.map(([k, t]) => `<a href="#/${k}" class="${route === k ? 'on' : ''}">${ic(k)}<span>${t}</span></a>`).join('')}
-  ${['Calls', 'Settings', 'Compliance'].map(t => `<a class="soon">${ic('clock')}<span>${t}</span><small>soon</small></a>`).join('')}</nav>
+  $('#root').innerHTML = `<a class="skip" href="#view">Skip to content</a><div class="app"><aside class="side"><div class="brand"><i></i>${esc(m.persona)}</div><nav class="nav" aria-label="Main">
+  ${NAV.map(([k, t]) => `<a href="#/${k}" class="${route === k ? 'on' : ''}"${route === k ? ' aria-current="page"' : ''}>${ic(k)}<span>${t}</span></a>`).join('')}
+  ${['Calls', 'Settings', 'Compliance'].map(t => `<span class="soon" aria-disabled="true">${ic('clock')}<span>${t}</span><small>soon</small></span>`).join('')}</nav>
   <div class="me dark"><span class="on-badge">ON</span><h2>${esc(m.persona)}</h2><div style="color:#a3a3b2">AI lead responder for ${esc(m.agency)}</div>
   <div style="margin-top:10px"><span class="dot"></span>${m.whatsapp_live ? 'WhatsApp live' : 'WhatsApp in dry-run'}</div>
   <div style="margin-top:12px;color:#a3a3b2">${esc(m.username)} (${esc(m.role)})</div></div></aside>
   <main class="main"><div class="top"><h1 class="serif">${esc(NAV.find(n => n[0] === route)[1])}</h1><span class="grow"></span>
-  ${route === 'dashboard' ? `<div class="chips">${[['today', 'Today'], ['7d', '7 days'], ['30d', '30 days']].map(([k, t]) => `<button class="chip ${state.range === k ? 'on' : ''}" data-r="${k}">${t}</button>`).join('')}</div>` : ''}
-  <button class="btn o" id="lo">${ic('out', 'sm')}Sign out</button></div><div id="view">${html || '<div class="skeleton mb"></div><div class="skeleton"></div>'}</div></main></div>`;
+  ${route === 'dashboard' ? `<div class="chips">${[['today', 'Today'], ['7d', '7 days'], ['30d', '30 days']].map(([k, t]) => `<button class="chip ${state.range === k ? 'on' : ''}" data-r="${k}" aria-pressed="${state.range === k}">${t}</button>`).join('')}</div>` : ''}
+  <button class="btn o" id="lo">${ic('out', 'sm')}Sign out</button></div><div id="view" tabindex="-1" aria-live="polite">${html || '<div class="skeleton mb"></div><div class="skeleton"></div>'}</div></main></div>`;
   if (still) $('#root').setAttribute('data-still', ''); else $('#root').removeAttribute('data-still');
   $('#lo').onclick = async () => { await api('/auth/logout', {method: 'POST'}); state.me = null; render(); };
   document.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { state.range = b.dataset.r; render(); });
@@ -129,17 +129,17 @@ async function leads() {
   shell('leads');
   const qs = new URLSearchParams({status: state.status, q: state.q});
   const [rows, c] = await Promise.all([api('/leads?' + qs), api('/leads/counts')]);
-  $('#view').innerHTML = `<div class="search">${ic('search')}<input type="search" id="q" placeholder="Search name, phone, area or listing" value="${esc(state.q)}"></div>
-  <div class="chips mb">${CHIPS.map(k => `<button class="chip ${k === 'handoff' ? 'red' : ''} ${state.status === k ? 'on' : ''}" data-s="${k}">${k ? STAT[k] : 'All'}<b>${k ? (c[k] || 0) : c.all}</b></button>`).join('')}</div>
+  $('#view').innerHTML = `<div class="search">${ic('search')}<input type="search" id="q" name="q" aria-label="Search leads" autocomplete="off" spellcheck="false" placeholder="Search name, phone, area or listing…" value="${esc(state.q)}"></div>
+  <div class="chips mb">${CHIPS.map(k => `<button class="chip ${k === 'handoff' ? 'red' : ''} ${state.status === k ? 'on' : ''}" data-s="${k}" aria-pressed="${state.status === k}">${k ? STAT[k] : 'All'}<b>${k ? (c[k] || 0) : c.all}</b></button>`).join('')}</div>
   <div class="card" style="padding:4px 8px;overflow:auto">${rows.length ? `<table><thead><tr><th>Lead</th><th class="hm">Source</th><th>Wants</th><th>Status</th><th class="hm">Agent</th><th class="hm">First reply</th><th>Last activity</th></tr></thead><tbody>
-  ${rows.map(l => `<tr class="row" data-lead="${l.id}"><td><div class="who">${avatar(l)}<div><b>${esc(label(l))}</b><small>${esc(l.name ? fmtPhone(l.phone) : '')}</small></div></div></td>
+  ${rows.map(l => `<tr class="row" data-lead="${l.id}" tabindex="0" role="button" aria-label="Open ${esc(label(l))}"><td><div class="who">${avatar(l)}<div><b>${esc(label(l))}</b><small>${esc(l.name ? fmtPhone(l.phone) : '')}</small></div></div></td>
    <td class="hm">${esc(l.source)}<div class="sub">${esc(l.listing)}</div></td><td><span style="text-transform:capitalize">${esc(l.intent)}</span><div class="sub">${qual(l.qualification)}</div></td>
    <td>${pill(l.status)}</td><td class="hm">${esc(l.agent || '-')}</td><td class="hm">${secs(l.first_reply_seconds)}</td><td>${ago(l.last_activity)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">No leads match.</div>'}</div>`;
   document.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { state.status = b.dataset.s; still = true; leads(); });
   let t; $('#q').oninput = e => { clearTimeout(t); t = setTimeout(async () => { state.q = e.target.value; still = true; const pos = e.target.selectionStart; await leads(); const i = $('#q'); i.focus(); i.setSelectionRange(pos, pos); }, 350); };
   bindLeadClicks(); polish();
 }
-function bindLeadClicks() { document.querySelectorAll('[data-lead]').forEach(el => el.onclick = () => openLead(el.dataset.lead)); }
+function bindLeadClicks() { document.querySelectorAll('[data-lead]').forEach(el => { el.onclick = () => openLead(el.dataset.lead); if (!el.matches('button,a')) { if (!el.hasAttribute('tabindex')) { el.tabIndex = 0; el.setAttribute('role', 'button'); } } if (!el.matches('button,a')) el.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openLead(el.dataset.lead); } }; }); }
 
 // Group messages into touches: a call (voice messages, gap < 30 min) with any WhatsApp message sent within 3 min of it attached,
 // and WhatsApp chat runs. Keeps one test call as one card.
@@ -160,8 +160,9 @@ function groupTouches(msgs) {
 
 async function openLead(id) {
   closeDrawer(true);
-  document.body.insertAdjacentHTML('beforeend', '<div class="scrim" id="sc"></div><div class="drawer" id="dr"><div class="skeleton mb"></div><div class="skeleton"></div></div>');
+  document.body.insertAdjacentHTML('beforeend', '<div class="scrim" id="sc"></div><div class="drawer" id="dr" role="dialog" aria-modal="true" aria-label="Lead details" tabindex="-1"><div class="skeleton mb"></div><div class="skeleton"></div></div>');
   $('#sc').onclick = () => closeDrawer();
+  opener = document.activeElement;
   try {
     const [l, t] = await Promise.all([api('/leads/' + id), api(`/leads/${id}/transcript`)]);
     const handoff = l.status === 'handoff', persona = esc(state.me.persona), q = l.qualification;
@@ -191,11 +192,13 @@ async function openLead(id) {
      <div class="card"><h3>Viewings</h3>${l.viewings.length ? l.viewings.map(v => `<div style="padding:4px 0">${fmtDT(v.start)} &middot; ${esc(v.agent || 'Unassigned')} <span class="pill ${esc(v.status)}">${esc(v.status)}</span></div>`).join('') : '<span class="sub">None booked.</span>'}
       ${l.offered_slots.length ? `<div class="sub" style="margin-top:8px">Offered: ${l.offered_slots.map(fmtDT).join('; ')}</div>` : ''}</div>
      <div class="card"><h3>Audit trail</h3>${t.audit.length ? t.audit.map(a => `<div class="aud"><time>${fmtDT(a.ts)}</time><div><b>${esc(auditText(a))}</b></div></div>`).join('') : '<span class="sub">Nothing logged.</span>'}</div></div></div>`;
-    $('#cl').onclick = () => closeDrawer(); polish();
+    $('#cl').onclick = () => closeDrawer(); polish(); $('#dr')?.focus({preventScroll: true});
   } catch (e) { $('#dr').innerHTML = `<div class="empty">Could not load this lead: ${esc(e.message)}</div>`; }
 }
+let opener = null;
 function closeDrawer(instant) {
   const sc = $('#sc'), dr = $('#dr'); if (!sc && !dr) return;
+  if (instant !== true && opener && document.contains(opener)) opener.focus({preventScroll: true}); opener = null;
   if (instant === true || reduced) { sc?.remove(); dr?.remove(); return; }
   sc?.classList.add('closing'); dr?.classList.add('closing'); sc?.removeAttribute('id'); dr?.removeAttribute('id');
   setTimeout(() => { document.querySelectorAll('.closing').forEach(e => e.remove()); }, 210);

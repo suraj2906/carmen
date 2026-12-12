@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Carmen: the AI lead responder for property brokers</title>
-<meta name="description" content="Carmen answers every new property enquiry in seconds on WhatsApp and voice, qualifies the buyer, books the viewing and hands warm leads to your broker.">
+<meta name="theme-color" content="#f6f5f2"><meta name="color-scheme" content="light"><meta name="description" content="Carmen answers every new property enquiry in seconds on WhatsApp and voice, qualifies the buyer, books the viewing and hands warm leads to your broker.">
 <style>
 :root{--bg:#f6f5f2;--ink:#0f172a;--mute:#64748b;--line:#e8e6e1;--navy:#0f1b3d;--blue:#2f6bff;--green:#1f9d6b}
 *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,-apple-system,Segoe UI,sans-serif}
@@ -12,7 +12,7 @@ nav .bar{display:flex;align-items:center;gap:22px;background:#ffffffd9;backdrop-
 nav .logo{font:500 22px Georgia,serif;text-decoration:none}nav .sp{flex:1}nav a.l{text-decoration:none;color:var(--mute);font-size:14px}
 .btn{display:inline-block;background:var(--navy);color:#fff;text-decoration:none;border-radius:999px;padding:11px 22px;font-weight:600;font-size:15px}.btn.o{background:#fff;color:var(--ink);border:1px solid var(--line)}
 .hero{display:grid;grid-template-columns:1.15fr 1fr;gap:34px;align-items:center;padding:64px 0 40px}
-.eyebrow{color:var(--mute);text-transform:uppercase;letter-spacing:.08em;font-size:12px}
+.eyebrow{color:var(--mute);font-size:14px;font-weight:500}
 .hero h1{font-size:clamp(38px,5.4vw,64px);line-height:1.04;margin:12px 0 18px}.hero h1 em{color:var(--blue);font-style:italic}
 .lead{font-size:19px;color:#334155;max-width:520px}.cta{display:flex;gap:10px;margin-top:26px;flex-wrap:wrap}
 .card{background:#fff;border:1px solid #efede8;border-radius:24px;padding:24px;box-shadow:0 1px 2px #0000000d}
@@ -31,11 +31,14 @@ section{padding:54px 0}section h2{font-size:clamp(30px,4vw,44px);line-height:1.1
 .cta2{text-align:center;padding:60px 22px}.cta2 h2{margin-bottom:12px}
 footer{border-top:1px solid var(--line);padding:26px 0 40px;color:var(--mute);font-size:14px}
 @media(max-width:860px){.hero,.speed,.safe{grid-template-columns:1fr}.steps{grid-template-columns:1fr 1fr}.feat{grid-template-columns:1fr}nav .l{display:none}}
+a:focus-visible,button:focus-visible{outline:2px solid var(--blue);outline-offset:3px;border-radius:8px}h1,h2,h3{text-wrap:balance}.btn{touch-action:manipulation}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{animation-duration:.001ms!important;transition-duration:.001ms!important}}
+section[id]{scroll-margin-top:84px}
 </style></head><body>
 <nav><div class="bar"><a class="logo" href="#top">Carmen</a><span class="sp"></span><a class="l" href="#speed">Speed</a><a class="l" href="#how">How it works</a><a class="l" href="#trust">Safeguards</a><a class="btn" href="/app">Broker login</a></div></nav>
 <div class="wrap" id="top">
 <header class="hero"><div><div class="eyebrow">AI lead responder for property brokers</div>
-<h1>Every new enquiry answered in <em>seconds</em>, not hours.</h1>
+<h1>Every new enquiry answered in seconds, not hours.</h1>
 <p class="lead">Carmen replies to new buyer and tenant leads on WhatsApp and phone the moment they arrive, asks the right questions, books the viewing and hands your broker a briefed, warm lead.</p>
 <div class="cta"><a class="btn" href="/app">Open the broker dashboard</a><a class="btn o" href="#how">See how it works</a></div></div>
 <div class="dark"><div style="display:flex;align-items:center;gap:10px"><span class="on">ON</span><span class="lbl" style="color:#a3a3b2">Employee No 01</span></div>
