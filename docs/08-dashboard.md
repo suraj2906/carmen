@@ -3,7 +3,7 @@
 Built from the front-end plan (steps 1 to 5). Served by the existing FastAPI app at `/app`, so it needs no new service, build step or Node.
 
 ## Open and log in
-- URL: `https://<your-service>.onrender.com/app` (the root `/` redirects there).
+- URL: `https://<your-service>.onrender.com/app` .
 - Set `CARMEN_ADMIN_PASSWORD` on the host (a secret you choose; optionally `CARMEN_ADMIN_USER`, default `owner`). The owner account is created from it on every start, so changing the variable changes the password. Without it nobody can log in (the API key still works for scripts).
 - `CARMEN_SESSION_SECRET` signs the 7-day cookie (generated in `render.yaml`).
 - Agent accounts: `users` table rows with role `agent` and `agent_name` equal to a broker name see only their leads. There is no screen to add them yet.
@@ -26,3 +26,6 @@ Built from the front-end plan (steps 1 to 5). Served by the existing FastAPI app
 
 ## Not verified
 Run locally with seeded data in headless Chromium (login, all three screens, drawer, phone width); 55 tests pass. Not yet deployed. On Render's free plan the disk is not available, so `CARMEN_DB` data is lost on each restart and login rows are rebuilt from env on start.
+
+## Landing page
+The root `/` is a public single-page landing (`carmen/web/landing.html`, no login): speed to lead headline, how it works, safeguards, Carmen's dark employee card. No customer names, logos or statistics; illustrative figures are labelled as examples.

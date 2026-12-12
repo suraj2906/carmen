@@ -19,7 +19,7 @@ from statistics import median
 from typing import Any
 
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, Request, Response
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -248,5 +248,5 @@ def install(app: FastAPI, svc, s) -> None:
             return FileResponse(WEB_DIR / "index.html")
 
         @app.get("/", include_in_schema=False)
-        def root() -> RedirectResponse:
-            return RedirectResponse("/app")
+        def root() -> FileResponse:
+            return FileResponse(WEB_DIR / "landing.html")

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Carmen: the AI lead responder for property brokers</title>
+<meta name="description" content="Carmen answers every new property enquiry in seconds on WhatsApp and voice, qualifies the buyer, books the viewing and hands warm leads to your broker.">
+<style>
+:root{--bg:#f6f5f2;--ink:#0f172a;--mute:#64748b;--line:#e8e6e1;--navy:#0f1b3d;--blue:#2f6bff;--green:#1f9d6b}
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,-apple-system,Segoe UI,sans-serif}
+h1,h2,h3,.serif{font-family:Georgia,'Times New Roman',serif;font-weight:500;letter-spacing:-.015em;margin:0}
+a{color:inherit}.wrap{max-width:1080px;margin:0 auto;padding:0 22px}
+nav{position:sticky;top:12px;z-index:5;margin:12px auto 0;max-width:1080px;padding:0 22px}
+nav .bar{display:flex;align-items:center;gap:22px;background:#ffffffd9;backdrop-filter:blur(8px);border:1px solid var(--line);border-radius:999px;padding:10px 12px 10px 22px}
+nav .logo{font:500 22px Georgia,serif;text-decoration:none}nav .sp{flex:1}nav a.l{text-decoration:none;color:var(--mute);font-size:14px}
+.btn{display:inline-block;background:var(--navy);color:#fff;text-decoration:none;border-radius:999px;padding:11px 22px;font-weight:600;font-size:15px}.btn.o{background:#fff;color:var(--ink);border:1px solid var(--line)}
+.hero{display:grid;grid-template-columns:1.15fr 1fr;gap:34px;align-items:center;padding:64px 0 40px}
+.eyebrow{color:var(--mute);text-transform:uppercase;letter-spacing:.08em;font-size:12px}
+.hero h1{font-size:clamp(38px,5.4vw,64px);line-height:1.04;margin:12px 0 18px}.hero h1 em{color:var(--blue);font-style:italic}
+.lead{font-size:19px;color:#334155;max-width:520px}.cta{display:flex;gap:10px;margin-top:26px;flex-wrap:wrap}
+.card{background:#fff;border:1px solid #efede8;border-radius:24px;padding:24px;box-shadow:0 1px 2px #0000000d}
+.dark{background:radial-gradient(420px 260px at 90% 0%,#ff7a3d66,transparent),radial-gradient(420px 300px at 0% 100%,#7c4dff66,transparent),#0b0b10;color:#f5f5f7;border-radius:28px;padding:26px;border:1px solid #2a2a35}
+.on{display:inline-block;background:var(--green);color:#fff;border-radius:6px;padding:1px 7px;font-size:11px;font-weight:700}
+.chat{display:flex;flex-direction:column;gap:8px;margin-top:14px;font-size:14px}.m{max-width:86%;padding:9px 13px;border-radius:16px;background:#ffffff14;border:1px solid #ffffff1f}.m.me{align-self:flex-end;background:#ffffff;color:#111}
+.m small{display:block;opacity:.6;font-size:11px;margin-top:2px}.ex{color:#a3a3b2;font-size:12px;margin-top:12px}
+section{padding:54px 0}section h2{font-size:clamp(30px,4vw,44px);line-height:1.1;margin-bottom:12px}.sub{color:var(--mute);max-width:640px;font-size:18px}
+.speed{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:28px}
+.race{display:grid;gap:14px;margin-top:6px}.row .t{display:flex;justify-content:space-between;font-size:14px;margin-bottom:5px}.track{height:14px;background:#eef1f6;border-radius:99px;overflow:hidden}.track i{display:block;height:100%;border-radius:99px}
+.big{font:500 72px/1 Georgia,serif}.lbl{color:var(--mute);font-size:12px;text-transform:uppercase;letter-spacing:.07em}
+.steps{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-top:28px}.steps .n{font:500 34px Georgia,serif;color:var(--blue)}.steps h3{font-size:22px;margin:6px 0}.steps p{color:var(--mute);margin:0;font-size:15px}
+.feat{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:28px}.feat h3{font-size:21px;margin-bottom:6px}.feat p{margin:0;color:var(--mute);font-size:15px}
+.pill{display:inline-block;border-radius:999px;padding:3px 11px;font-size:12px;background:#e3ecff;color:#1d4ed8;margin-right:6px}
+.safe{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:26px}.safe ul{margin:10px 0 0;padding-left:18px;color:#334155}.safe li{margin:5px 0}
+.cta2{text-align:center;padding:60px 22px}.cta2 h2{margin-bottom:12px}
+footer{border-top:1px solid var(--line);padding:26px 0 40px;color:var(--mute);font-size:14px}
+@media(max-width:860px){.hero,.speed,.safe{grid-template-columns:1fr}.steps{grid-template-columns:1fr 1fr}.feat{grid-template-columns:1fr}nav .l{display:none}}
+</style></head><body>
+<nav><div class="bar"><a class="logo" href="#top">Carmen</a><span class="sp"></span><a class="l" href="#speed">Speed</a><a class="l" href="#how">How it works</a><a class="l" href="#trust">Safeguards</a><a class="btn" href="/app">Broker login</a></div></nav>
+<div class="wrap" id="top">
+<header class="hero"><div><div class="eyebrow">AI lead responder for property brokers</div>
+<h1>Every new enquiry answered in <em>seconds</em>, not hours.</h1>
+<p class="lead">Carmen replies to new buyer and tenant leads on WhatsApp and phone the moment they arrive, asks the right questions, books the viewing and hands your broker a briefed, warm lead.</p>
+<div class="cta"><a class="btn" href="/app">Open the broker dashboard</a><a class="btn o" href="#how">See how it works</a></div></div>
+<div class="dark"><div style="display:flex;align-items:center;gap:10px"><span class="on">ON</span><span class="lbl" style="color:#a3a3b2">Employee No 01</span></div>
+<h2 style="font-size:34px;margin:8px 0 2px">Carmen</h2><div style="color:#a3a3b2">AI lead responder · WhatsApp and voice</div>
+<div class="chat"><div class="m">Hi, is the 2 BHK in Bandra still available?<small>Lead · 11:42 pm</small></div>
+<div class="m me">Hi! Yes, it's available. Is it to buy or rent, and what budget are you looking at?<small>Carmen · seconds later</small></div>
+<div class="m">Buy, around 1.5 crore, next month.</div>
+<div class="m me">Great. I have Tuesday 10:00 or Wednesday 12:00 for a viewing. Which suits you?<small>Carmen</small></div></div>
+<div class="ex">Illustrative conversation, not a real customer.</div></div></header>
+
+<section id="speed"><div class="eyebrow">Speed to lead</div><h2>The first agent to reply usually wins the lead.</h2>
+<p class="sub">Portal enquiries arrive at night, on weekends and while your team is on viewings. Carmen answers each one immediately and logs how fast, so you can see it.</p>
+<div class="speed"><div class="card"><div class="lbl">Carmen's first reply</div><div class="big">Seconds</div><p style="color:var(--mute);margin:10px 0 0">Measured per lead and shown as median first reply and share answered within 60 seconds on your dashboard.</p></div>
+<div class="card"><div class="lbl">Example: a 11:42 pm enquiry</div><div class="race">
+<div class="row"><div class="t"><span>Carmen</span><b>seconds</b></div><div class="track"><i style="width:3%;background:var(--green)"></i></div></div>
+<div class="row"><div class="t"><span>A busy team (illustrative)</span><b>next morning</b></div><div class="track"><i style="width:92%;background:#cbd5e1"></i></div></div></div>
+<div class="ex" style="color:var(--mute)">Illustrative example, not a measured result.</div></div></div></section>
+
+<section id="how"><div class="eyebrow">How it works</div><h2>From enquiry to booked viewing.</h2>
+<div class="steps"><div class="card"><div class="n">1</div><h3>Reply</h3><p>A new lead from a portal email, website form or WhatsApp gets a reply right away, in the lead's language.</p></div>
+<div class="card"><div class="n">2</div><h3>Qualify</h3><p>Budget, bedrooms, area, timeline and, for buyers, cash or mortgage. Asked one question at a time.</p></div>
+<div class="card"><div class="n">3</div><h3>Book</h3><p>Offers open viewing slots and confirms the viewing on WhatsApp.</p></div>
+<div class="card"><div class="n">4</div><h3>Hand off</h3><p>Asks for a human, or needs one? Your broker gets a brief: who, what they want, budget, why.</p></div></div></section>
+
+<section><div class="eyebrow">What you get</div><h2>One responder, two channels, one record.</h2>
+<div class="feat"><div class="card"><h3>WhatsApp and voice</h3><p>Inbound calls and chats land in the same lead record. A caller who later messages is the same person.</p></div>
+<div class="card"><h3>Follow-up that stops itself</h3><p>Quiet leads get a nudge after a few hours, then days 1, 3, 7 and 14, only in sensible hours. Then Carmen lets go.</p></div>
+<div class="card"><h3>A dashboard brokers can read</h3><p>Who is waiting on you, every conversation and call transcript, viewings by agent, and where leads come from.</p></div>
+<div class="card"><h3>Hindi, English, Arabic</h3><p>Replies in the lead's language. Voice works in English and Hinglish today; Arabic voice is still being checked.</p></div>
+<div class="card"><h3>Your CRM stays in the loop</h3><p>Each lead event can post to a webhook so your existing CRM stays current.</p></div>
+<div class="card"><h3>Dubai and Mumbai</h3><p>Currency, time zone and rent period are settings, so the same Carmen works for either market.</p></div></div></section>
+
+<section id="trust"><div class="eyebrow">Safeguards</div><h2>Built so a broker can trust it.</h2>
+<div class="safe"><div class="card"><h3>Guardrails on by default</h3><ul><li>Says it's an AI assistant and that a call may be recorded</li><li>Stops the moment someone says stop; the number is blocked from future contact</li><li>Contact caps and quiet hours</li><li>Every automated decision is written to an audit log</li></ul></div>
+<div class="card"><h3>Straight about limits</h3><ul><li>Outbound AI calling is switched off until local rules are confirmed with a lawyer</li><li>Hands off to a broker when a lead asks for a person</li><li>Early product: being tested on a pilot line</li></ul></div></div></section>
+</div>
+<div class="wrap"><div class="dark cta2"><h2 style="font-size:38px">Meet your newest team member.</h2><p style="color:#a3a3b2;margin:0 0 20px">Brokers sign in to see Carmen's conversations, booked viewings and who needs a call back.</p><a class="btn" style="background:#fff;color:#111" href="/app">Broker login</a></div></div>
+<footer><div class="wrap">Carmen · AI lead responder for property brokers. Figures marked as examples are illustrative.</div></footer>
+</body></html>

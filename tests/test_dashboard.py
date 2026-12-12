@@ -71,3 +71,9 @@ def test_app_served(monkeypatch):
     c, _ = make(monkeypatch)
     assert "Carmen" in c.get("/app").text
     assert c.get("/app/static/app.js").status_code == 200
+
+
+def test_landing_is_public(monkeypatch):
+    c, _ = make(monkeypatch)
+    r = c.get("/", follow_redirects=False)
+    assert r.status_code == 200 and "AI lead responder" in r.text and 'href="/app"' in r.text
