@@ -1,0 +1,97 @@
+# Render blueprint for Carmen. No secret values live in this file:
+# every `sync: false` variable is entered by hand in the Render dashboard.
+#
+# One web service runs BOTH processes (API + LiveKit voice worker). They share one SQLite file on a
+# persistent disk (leads, opt-outs, bookings); a disk attaches to a single service, so a separate
+# worker service would see a different, empty database. Splitting needs a shared database first.
+services:
+  - type: web
+    name: carmen
+    runtime: python
+    region: singapore
+    plan: standard                     # voice worker + models need more RAM than starter; check Render's current specs
+    branch: claude/funny-hawking-uwd69c
+    autoDeployTrigger: commit
+    buildCommand: pip install --upgrade pip && pip install ".[llm,voice]"
+    startCommand: bash scripts/start_all.sh
+    healthCheckPath: /health
+    disk:
+      name: carmen-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      # ---- runtime
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: CARMEN_DB
+        value: /data/carmen.db
+      # ---- market (Mumbai test)
+      - key: CARMEN_TZ
+        value: Asia/Kolkata
+      - key: CARMEN_DEFAULT_CC
+        value: "91"
+      - key: CARMEN_CURRENCY
+        value: INR
+      - key: CARMEN_RENT_PERIOD
+        value: monthly
+      - key: CARMEN_AGENCY_NAME
+        value: Test Realty
+      - key: CARMEN_BRAND_PERSONA
+        value: Carmen
+      # ---- safety: outbound AI calling stays off
+      - key: CARMEN_VOICE_ENABLED
+        value: "false"
+      # ---- brain
+      - key: CARMEN_MODEL
+        value: claude-haiku-5-5
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      # ---- people and integrations
+      - key: CARMEN_BROKERS               # "Name:+91XXXXXXXXXX": the agent phone for alerts (personal data)
+        sync: false
+      - key: CARMEN_CRM_WEBHOOK_URL       # optional
+        sync: false
+      - key: CARMEN_INTAKE_KEY            # header X-Carmen-Key for /intake/* and read endpoints
+        generateValue: true
+      # ---- WhatsApp
+      - key: WHATSAPP_TOKEN
+        sync: false
+      - key: WHATSAPP_PHONE_NUMBER_ID
+        sync: false
+      - key: WHATSAPP_APP_SECRET
+        sync: false
+      - key: WHATSAPP_VERIFY_TOKEN        # you type this same value into Meta's webhook setup
+        generateValue: true
+      - key: WHATSAPP_FIRST_TOUCH_TEMPLATE
+        value: lead_first_touch
+      - key: WHATSAPP_NUDGE_TEMPLATE
+        value: lead_nudge
+      - key: WHATSAPP_CONFIRM_TEMPLATE
+        value: viewing_confirmation
+      # ---- voice worker (LiveKit). Leave LIVEKIT_* empty to run the API alone.
+      - key: LIVEKIT_URL
+        sync: false
+      - key: LIVEKIT_API_KEY
+        sync: false
+      - key: LIVEKIT_API_SECRET
+        sync: false
+      - key: CARMEN_VOICE_AGENT_NAME
+        value: carmen-voice
+      - key: CARMEN_VOICE_IDLE_PROCS
+        value: "1"
+      - key: CARMEN_STT
+        value: sarvam
+      - key: SARVAM_API_KEY
+        sync: false
+      - key: CARMEN_STT_MODEL
+        value: saaras:v4
+      - key: CARMEN_STT_LANG
+        value: unknown
+      - key: CARMEN_TTS
+        value: cartesia
+      - key: CARTESIA_API_KEY
+        sync: false
+      - key: CARMEN_TTS_LANG
+        value: hi
+      - key: CARMEN_TTS_VOICE             # Cartesia voice id you pick after listening to samples
+        sync: false

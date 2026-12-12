@@ -142,4 +142,5 @@ async def entrypoint(ctx: JobContext) -> None:
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
-    cli.run_app(WorkerOptions(entrypoint_fnc=entrypoint, prewarm_fnc=prewarm, agent_name=AGENT_NAME))
+    cli.run_app(WorkerOptions(entrypoint_fnc=entrypoint, prewarm_fnc=prewarm, agent_name=AGENT_NAME,
+                              num_idle_processes=int(os.environ.get("CARMEN_VOICE_IDLE_PROCS", "1"))))   # fewer warm processes = less RAM

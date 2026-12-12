@@ -32,6 +32,9 @@ uvicorn carmen.api:app --port 8000
 ## Voice (inbound, LiveKit)
 `carmen/voice_core.py` + `carmen/voice_agent.py`: callers talk to the same service over LiveKit SIP with Sarvam STT (Deepgram selectable) and Cartesia or ElevenLabs TTS. Runbook and Mumbai test script: `docs/06-voice-livekit.md`. Not yet run against live vendors.
 
+## Deploy
+`render.yaml` + `docs/07-deploy-render.md`: one Render web service (singapore) running the API and the voice worker on a shared disk.
+
 ## Layout
 `carmen/` code (intake, brain, compliance, booking, followup, channels, crm, service, api) · `tests/` · `docs/` teardown, spec, compliance, GTM, 30-day plan.
 
