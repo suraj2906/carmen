@@ -77,3 +77,23 @@ def test_landing_is_public(monkeypatch):
     c, _ = make(monkeypatch)
     r = c.get("/", follow_redirects=False)
     assert r.status_code == 200 and "AI lead responder" in r.text and 'href="/app"' in r.text
+
+
+def test_readable_handoff_reason_and_test_caller_name(monkeypatch):
+    c, svc = make(monkeypatch)
+    h = {"X-Carmen-Key": "k"}
+    lid = c.get("/leads", headers=h).json()[0]["id"]
+    lead = svc.store.get_lead(lid)
+    svc._handoff(lead, "customer_wants_other_time", "")
+    d = c.get(f"/leads/{lid}", headers=h).json()
+    assert d["brief"]["handoff_reason"] == "The lead wants a viewing time that was not on offer." and d["handoff_code"] == "customer_wants_other_time"
+    from carmen.models import Lead
+    t = svc.store.save_lead(Lead(id=None, phone="+910000000000", source="voice"))
+    assert next(r for r in c.get("/leads", headers=h).json() if r["id"] == t.id)["name"] == "Test caller"
+
+
+def test_ui_has_no_emoji():
+    import re, pathlib
+    rx = re.compile("[\U0001F000-\U0001FAFF←-⇿⌀-⏿■-➿⬀-⯿️]")
+    for f in pathlib.Path("carmen/web").glob("*"):
+        assert not rx.search(f.read_text(encoding="utf-8")), f

@@ -75,7 +75,7 @@ class VoiceCall:
                 self.lead = lead
                 self.svc.store.audit(lead.id, "call_from_opted_out", "ended politely", now)
                 return VoiceTurn("Thanks for calling. Our team will be in touch if needed. Goodbye.", True)
-            lead = Lead(id=None, phone=self.phone, source="voice", created_at=now, language="en")
+            lead = Lead(id=None, phone=self.phone, source="voice", created_at=now, language="en", name="Test caller" if self.fresh else "")
             lead.assigned_agent = self.svc._assign()
             self.svc.store.save_lead(lead)
             self.svc.crm.push({"event": "lead_created", "lead_id": lead.id, "phone": lead.phone, "source": "voice"})

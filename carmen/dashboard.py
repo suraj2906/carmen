@@ -51,6 +51,20 @@ class Login(BaseModel):
     password: str
 
 
+HANDOFF_WHY = {
+    "customer_asked_for_human": "The lead asked to speak to a person.",
+    "brain_requested": "Carmen judged this conversation needs a broker.",
+    "qualified_no_slots": "The lead is fully qualified, but no viewing slots were free.",
+    "customer_wants_other_time": "The lead wants a viewing time that was not on offer.",
+    "slot_unclear_after_retries": "Carmen could not make out which viewing time the lead wanted.",
+    "message_after_booking": "The lead wrote again after booking, probably to change or cancel.",
+}
+
+
+def handoff_why(code: str) -> str:
+    return HANDOFF_WHY.get(code, code.replace("_", " ").capitalize() + "." if code else "")
+
+
 def _aware(d: datetime | None) -> datetime | None:
     return d.replace(tzinfo=timezone.utc) if d and d.tzinfo is None else d
 
@@ -120,9 +134,20 @@ def install(app: FastAPI, svc, s) -> None:
         ds = [_aware(d) for d in (l.created_at, l.last_inbound_at, l.last_outbound_at) if d]
         return max(ds).isoformat() if ds else None
 
+    def money(n: float) -> str:
+        n = int(n)
+        if s.currency == "INR":
+            return f"Rs {n / 1e7:.2f} Cr".replace(".00 ", " ") if n >= 10_000_000 else f"Rs {n / 1e5:.1f} L".replace(".0 ", " ") if n >= 100_000 else f"Rs {n:,}"
+        return f"{s.currency} {n:,}"
+
+    def display_name(l: Lead) -> str:
+        if l.name:
+            return l.name
+        return "Test caller" if l.phone and set(l.phone.lstrip("+")) <= {"0"} else ""
+
     def row(l: Lead) -> dict[str, Any]:
         q = l.qualification
-        return {"id": l.id, "name": l.name, "phone": l.phone, "source": l.source, "listing": l.listing_ref, "status": l.status.value,
+        return {"id": l.id, "name": display_name(l), "phone": l.phone, "source": l.source, "listing": l.listing_ref, "status": l.status.value,
                 "intent": l.intent.value, "language": l.language, "agent": l.assigned_agent, "qualification": q,
                 "missing": missing_fields(l), "created_at": _aware(l.created_at).isoformat() if l.created_at else None,
                 "first_reply_seconds": reply_secs(l), "last_activity": last_activity(l)}
@@ -160,18 +185,19 @@ def install(app: FastAPI, svc, s) -> None:
         vw = [v for v in store.viewings_all() if v["lead_id"] == lead_id]
         d = row(l)
         d.update(email=l.email, listing_note=l.listing_note, offered_slots=l.offered_slots, viewings=vw, audit=audit,
-                 brief=brief(l, handoff["detail"] if handoff else ""))
+                 brief=brief(l, handoff["detail"] if handoff else ""), handoff_code=handoff["detail"] if handoff else "")
         return d
 
-    def brief(l: Lead, why: str) -> dict[str, Any]:
+    def brief(l: Lead, code: str) -> dict[str, Any]:
         q = l.qualification
-        bits = [f"{l.name or l.phone} wants to {l.intent.value}" if l.intent.value != "unknown" else f"{l.name or l.phone} enquired"]
+        who = display_name(l) or l.phone
+        bits = [f"{who} wants to {l.intent.value}" if l.intent.value != "unknown" else f"{who} enquired"]
         if q.get("bedrooms"): bits.append(f"{q['bedrooms']} bedroom")
         if q.get("area"): bits.append(f"in {q['area']}")
-        if q.get("budget_aed"): bits.append(f"budget {s.currency} {int(q['budget_aed']):,}")
+        if q.get("budget_aed"): bits.append(f"budget {money(q['budget_aed'])}")
         if q.get("timeline"): bits.append(f"timeline {q['timeline']}")
         if q.get("financing"): bits.append(q["financing"])
-        return {"summary": ", ".join(bits) + ".", "handoff_reason": why, "listing": l.listing_ref, "missing": missing_fields(l)}
+        return {"summary": ", ".join(bits) + ".", "handoff_reason": handoff_why(code), "listing": l.listing_ref, "missing": missing_fields(l)}
 
     @r.get("/leads/{lead_id}/transcript")
     def transcript(lead_id: int, u: dict = Depends(current)) -> dict[str, Any]:
@@ -224,7 +250,7 @@ def install(app: FastAPI, svc, s) -> None:
             feed.append({"lead_id": l.id, "name": l.name or l.phone, "status": l.status.value, "source": l.source, "ts": last_activity(l),
                          "what": (f"{l.intent.value} enquiry" if l.intent.value != "unknown" else f"New enquiry via {l.source}") + (f" · {l.listing_ref}" if l.listing_ref else "")})
         waiting = [{"id": l.id, "name": l.name or l.phone, "agent": l.assigned_agent, "since": last_activity(l),
-                    "why": next((a["detail"] for a in reversed(store.audit_log(l.id)) if a["event"] == "handoff"), "")}
+                    "why": handoff_why(next((a["detail"] for a in reversed(store.audit_log(l.id)) if a["event"] == "handoff"), ""))}
                    for l in allv if l.status == Status.HANDOFF]
         rate = lambda xs: round(100 * sum(1 for x in xs if x <= 60) / len(xs)) if xs else None
         return {
