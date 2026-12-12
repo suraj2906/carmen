@@ -40,7 +40,7 @@ const fmtDT = iso => iso ? `${fmtD(iso)}, ${fmtT(iso)}` : '';
 const ago = iso => { if (!iso) return ''; const m = (Date.now() - new Date(iso)) / 60000;
   return m < 1 ? 'just now' : m < 60 ? `${Math.round(m)} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : fmtD(iso); };
 const pill = s => `<span class="pill ${esc(s)}">${esc(STAT[s] || s)}</span>`;
-const COLORS = ['#2f5bea', '#6941c6', '#0e7490', '#b54708', '#12805c', '#c11574', '#475467'];
+const COLORS = ['#0a8a90', '#6a4fd1', '#2f62d6', '#a15c07', '#1b8758', '#b5348a', '#475467'];
 const label = l => l.name || fmtPhone(l.phone);
 const fmtPhone = p => { const d = (p || '').replace(/\D/g, ''); return /^(91|971)?0{6,}$/.test(d) ? 'Unknown caller' : p || 'Unknown'; };
 const avatar = (l, c = '') => { const n = label(l), h = [...n].reduce((a, ch) => a + ch.charCodeAt(0), 0);
@@ -66,10 +66,12 @@ function polish() {
 
 // ---------- login
 function loginView() {
-  $('#root').innerHTML = `<div class="login"><form class="dark" id="lf"><h1>Carmen</h1><p class="sub">Your AI lead responder. Sign in to see who she is talking to.</p>
+  $('#root').innerHTML = `<div class="login"><div class="l-art"><div class="brand"><i></i>Carmen</div>
+  <div><h2>Every enquiry answered. Every broker briefed.</h2><p>Carmen replies on WhatsApp and phone, qualifies the lead, books the viewing and tells you who needs a person.</p></div><span class="sub" style="color:var(--deep-ink)">AI lead responder for property brokers</span></div>
+  <div class="l-form"><form id="lf"><h1>Sign in</h1><p class="sub">See who Carmen is talking to right now.</p>
   <label for="lu">Username</label><input id="lu" name="u" autocomplete="username" spellcheck="false" autocapitalize="none" required>
   <label for="lp">Password</label><input id="lp" name="p" type="password" autocomplete="current-password" required>
-  <div class="err" id="err" role="alert"></div><button class="btn">Sign in</button></form></div>`;
+  <div class="err" id="err" role="alert"></div><button class="btn">Sign in</button></form></div></div>`;
   $('#lf').onsubmit = async e => { e.preventDefault(); const f = new FormData(e.target);
     try { await api('/auth/login', {method: 'POST', body: JSON.stringify({username: f.get('u'), password: f.get('p')})}); state.me = await api('/me'); location.hash = '#/dashboard'; render(); }
     catch (x) { $('#err').textContent = x.message; } };
@@ -82,11 +84,10 @@ function shell(route, html) {
   $('#root').innerHTML = `<a class="skip" href="#view">Skip to content</a><div class="app"><aside class="side"><div class="brand"><i></i>${esc(m.persona)}</div><nav class="nav" aria-label="Main">
   ${NAV.map(([k, t]) => `<a href="#/${k}" class="${route === k ? 'on' : ''}"${route === k ? ' aria-current="page"' : ''}>${ic(k)}<span>${t}</span></a>`).join('')}
   ${['Calls', 'Settings', 'Compliance'].map(t => `<span class="soon" aria-disabled="true">${ic('clock')}<span>${t}</span><small>soon</small></span>`).join('')}</nav>
-  <div class="me dark"><span class="on-badge">ON</span><h2>${esc(m.persona)}</h2><div style="color:#a3a3b2">AI lead responder for ${esc(m.agency)}</div>
-  <div style="margin-top:10px"><span class="dot"></span>${m.whatsapp_live ? 'WhatsApp live' : 'WhatsApp in dry-run'}</div>
-  <div style="margin-top:12px;color:#a3a3b2">${esc(m.username)} (${esc(m.role)})</div></div></aside>
-  <main class="main"><div class="top"><h1 class="serif">${esc(NAV.find(n => n[0] === route)[1])}</h1><span class="grow"></span>
-  ${route === 'dashboard' ? `<div class="chips">${[['today', 'Today'], ['7d', '7 days'], ['30d', '30 days']].map(([k, t]) => `<button class="chip ${state.range === k ? 'on' : ''}" data-r="${k}" aria-pressed="${state.range === k}">${t}</button>`).join('')}</div>` : ''}
+  <div class="me"><b><span class="dot"></span>${esc(m.persona)} is on</b><div>AI lead responder for ${esc(m.agency)}</div>
+  <div>${m.whatsapp_live ? 'WhatsApp live' : 'WhatsApp in dry-run'}</div><div>${esc(m.username)} (${esc(m.role)})</div></div></aside>
+  <main class="main"><div class="top"><h1>${esc(NAV.find(n => n[0] === route)[1])}</h1><span class="grow"></span>
+  ${route === 'dashboard' ? `<div class="seg" role="group" aria-label="Time range">${[['today', 'Today'], ['7d', '7 days'], ['30d', '30 days']].map(([k, t]) => `<button class="${state.range === k ? 'on' : ''}" data-r="${k}" aria-pressed="${state.range === k}">${t}</button>`).join('')}</div>` : ''}
   <button class="btn o" id="lo">${ic('out', 'sm')}Sign out</button></div><div id="view" tabindex="-1" aria-live="polite">${html || '<div class="skeleton mb"></div><div class="skeleton"></div>'}</div></main></div>`;
   if (still) $('#root').setAttribute('data-still', ''); else $('#root').removeAttribute('data-still');
   $('#lo').onclick = async () => { await api('/auth/logout', {method: 'POST'}); state.me = null; render(); };
@@ -94,7 +95,7 @@ function shell(route, html) {
 }
 
 // ---------- dashboard
-const BAR = {cash: ['Cash', '#12805c'], mortgage: ['Mortgage', '#2f5bea'], renter: ['Renters', '#6941c6'], unknown: ['Not asked yet', '#cfd4dc']};
+const BAR = {cash: ['Cash', '#0a8a90'], mortgage: ['Mortgage', '#08343b'], renter: ['Renters', '#f2a30c'], unknown: ['Not asked yet', '#cdd7df']};
 async function dashboard() {
   shell('dashboard');
   const d = await api('/stats?range=' + state.range);
@@ -103,24 +104,23 @@ async function dashboard() {
   const days = Object.entries(d.per_day), max = Math.max(1, ...days.map(x => x[1]));
   const src = Object.entries(d.sources).sort((a, b) => b[1] - a[1]);
   $('#view').innerHTML = `
-  <div class="card wait ${w.length ? '' : 'clear'} mb"><h3 style="display:flex;align-items:center">${ic(w.length ? 'alert' : 'check', 'sm')}&nbsp;Waiting on you${w.length ? `<span class="n">${w.length}</span>` : ''}</h3>
-  ${w.length ? w.map(x => `<div class="wait-row" data-lead="${x.id}"><b>${esc(x.name)}</b><span class="sub" style="flex:1">${esc(x.why || 'Needs a broker')}</span><span class="sub">${esc(x.agent || 'Unassigned')} &middot; ${ago(x.since)}</span>${ic('right', 'sm')}</div>`).join('')
-    : '<p style="margin:0">Nothing needs a broker right now. Carmen has it covered.</p>'}</div>
-  <div class="grid g2 mb">
-   <div class="card"><h3>Speed to lead</h3><div class="sub">Median first reply</div><div class="big">${secs(d.median_first_reply_seconds)}</div>
-    <div class="sub">${d.answered_within_60s_pct == null ? 'No replies in this period yet' : `<b class="up">${d.answered_within_60s_pct}%</b> of enquiries answered within 60 seconds`}. ${d.after_hours_leads} arrived after hours.</div></div>
-   <div class="card"><h3>Buyer quality</h3><div class="sub">Can these leads actually buy?</div>
+  <section class="hero"><div class="hero-main"><div class="lbl">Median first reply</div><div class="big">${secs(d.median_first_reply_seconds)}</div>
+    <p>${d.answered_within_60s_pct == null ? 'No replies in this period yet.' : `<b>${d.answered_within_60s_pct}%</b> of enquiries answered within 60 seconds.`} ${d.after_hours_leads} arrived after hours.</p></div>
+   <div class="hero-stats"><div><div class="lbl">New leads</div><div class="mid">${d.new_leads}</div>${delta(d.new_leads, d.new_leads_prev)}</div>
+    <div><div class="lbl">Viewings booked</div><div class="mid">${d.viewings_booked}</div><span class="sub">in this period</span></div>
+    <div><div class="lbl">Handed to a broker</div><div class="mid">${d.handed_to_broker}</div><span class="sub">needed a human</span></div></div></section>
+  <div class="cols"><div class="stack">
+   <section class="panel need ${w.length ? '' : 'clear'}"><h3>${ic(w.length ? 'alert' : 'check', 'sm')}Needs you${w.length ? `<span class="n">${w.length}</span>` : ''}</h3>
+   ${w.length ? w.map(x => `<div class="need-row" data-lead="${x.id}"><b>${esc(x.name)}</b><span class="sub" style="flex:1">${esc(x.why || 'Needs a broker')}</span><span class="sub">${esc(x.agent || 'Unassigned')} &middot; ${ago(x.since)}</span>${ic('right', 'sm')}</div>`).join('')
+    : '<p style="margin:0" class="sub">Nothing needs a broker right now. Carmen has it covered.</p>'}</section>
+   <section class="panel feed"><h3>Activity</h3>${d.activity.length ? d.activity.map(a => `<div class="it" data-lead="${a.lead_id}"><time>${ago(a.ts)}</time><div><b>${esc(a.name)}</b><div class="sub">${esc(a.what)}</div></div>${pill(a.status)}</div>`).join('') : '<p class="sub">Quiet so far.</p>'}</section></div>
+  <div class="stack">
+   <section class="panel"><h3>Leads per day</h3><div class="bars">${days.map(([k, v]) => `<div title="${esc(k)}: ${v}" style="height:${Math.max(3, 100 * v / max)}%"></div>`).join('')}</div>
+    <div class="axis"><span>${esc(days[0]?.[0] || '')}</span><span>${esc(days[days.length - 1]?.[0] || '')}</span></div></section>
+   <section class="panel"><h3>Buyer quality</h3><div class="sub">Can these leads actually buy?</div>
     ${tot ? `<div class="qbar">${Object.entries(qt).map(([k, v]) => `<i style="width:${100 * v / tot}%;background:${(BAR[k] || BAR.unknown)[1]}"></i>`).join('')}</div>
-    <div class="legend">${Object.entries(qt).map(([k, v]) => `<span><s style="background:${(BAR[k] || BAR.unknown)[1]}"></s>${(BAR[k] || [k])[0]} ${v}</span>`).join('')}</div>` : '<p class="sub">No leads in this period.</p>'}</div></div>
-  <div class="grid g3 mb">
-   <div class="card"><h3>New leads</h3><div class="mid">${d.new_leads}</div>${delta(d.new_leads, d.new_leads_prev)}</div>
-   <div class="card"><h3>Viewings booked</h3><div class="mid">${d.viewings_booked}</div><span class="sub">in this period</span></div>
-   <div class="card"><h3>Handed to a broker</h3><div class="mid">${d.handed_to_broker}</div><span class="sub">needed a human</span></div></div>
-  <div class="grid g2"><div style="display:grid;gap:16px;align-content:start"><div class="card"><h3>Leads per day</h3>
-    <div class="bars">${days.map(([k, v]) => `<div title="${esc(k)}: ${v}" style="height:${Math.max(3, 100 * v / max)}%"></div>`).join('')}</div>
-    <div class="axis"><span>${esc(days[0]?.[0] || '')}</span><span>${esc(days[days.length - 1]?.[0] || '')}</span></div></div>
-   <div class="card"><h3>Where leads come from</h3>${src.length ? src.map(([k, v]) => `<div class="srcrow"><span>${esc(k)}</span><div class="t"><i style="width:${100 * v / src[0][1]}%"></i></div><b>${v}</b></div>`).join('') : '<p class="sub">None yet.</p>'}</div></div>
-   <div class="card feed"><h3>Activity</h3>${d.activity.length ? d.activity.map(a => `<div class="it" data-lead="${a.lead_id}"><time>${ago(a.ts)}</time><div style="flex:1;min-width:0"><b>${esc(a.name)}</b><div class="sub">${esc(a.what)}</div></div>${pill(a.status)}</div>`).join('') : '<p class="sub">Quiet so far.</p>'}</div></div>`;
+    <div class="legend">${Object.entries(qt).map(([k, v]) => `<span><s style="background:${(BAR[k] || BAR.unknown)[1]}"></s>${(BAR[k] || [k])[0]} ${v}</span>`).join('')}</div>` : '<p class="sub">No leads in this period.</p>'}</section>
+   <section class="panel"><h3>Where leads come from</h3>${src.length ? src.map(([k, v]) => `<div class="srcrow"><span>${esc(k)}</span><div class="t"><i style="width:${100 * v / src[0][1]}%"></i></div><b>${v}</b></div>`).join('') : '<p class="sub">None yet.</p>'}</section></div></div>`;
   bindLeadClicks(); polish();
 }
 
@@ -130,15 +130,18 @@ async function leads() {
   const qs = new URLSearchParams({status: state.status, q: state.q});
   const [rows, c] = await Promise.all([api('/leads?' + qs), api('/leads/counts')]);
   $('#view').innerHTML = `<div class="search">${ic('search')}<input type="search" id="q" name="q" aria-label="Search leads" autocomplete="off" spellcheck="false" placeholder="Search name, phone, area or listing…" value="${esc(state.q)}"></div>
-  <div class="chips mb">${CHIPS.map(k => `<button class="chip ${k === 'handoff' ? 'red' : ''} ${state.status === k ? 'on' : ''}" data-s="${k}" aria-pressed="${state.status === k}">${k ? STAT[k] : 'All'}<b>${k ? (c[k] || 0) : c.all}</b></button>`).join('')}</div>
-  <div class="card" style="padding:4px 8px;overflow:auto">${rows.length ? `<table><thead><tr><th>Lead</th><th class="hm">Source</th><th>Wants</th><th>Status</th><th class="hm">Agent</th><th class="hm">First reply</th><th>Last activity</th></tr></thead><tbody>
-  ${rows.map(l => `<tr class="row" data-lead="${l.id}" tabindex="0" role="button" aria-label="Open ${esc(label(l))}"><td><div class="who">${avatar(l)}<div><b>${esc(label(l))}</b><small>${esc(l.name ? fmtPhone(l.phone) : '')}</small></div></div></td>
+  <div class="tabs" role="group" aria-label="Filter by status">${CHIPS.map(k => `<button class="tab ${k === 'handoff' ? 'red' : ''} ${state.status === k ? 'on' : ''}" data-s="${k}" aria-pressed="${state.status === k}">${k ? STAT[k] : 'All'}<b>${k ? (c[k] || 0) : c.all}</b></button>`).join('')}</div>
+  <div class="split"><div class="panel listcol">${rows.length ? `<table><thead><tr><th>Lead</th><th class="hm">Source</th><th>Wants</th><th>Status</th><th class="hm">Agent</th><th class="hm">First reply</th><th>Last activity</th></tr></thead><tbody>
+  ${rows.map(l => `<tr class="row ${l.status === 'handoff' ? 'hand' : ''} ${String(l.id) === String(state.openId) ? 'sel' : ''}" data-lead="${l.id}" tabindex="0" role="button" aria-label="Open ${esc(label(l))}"><td><div class="who">${avatar(l)}<div><b>${esc(label(l))}</b><small>${esc(l.name ? fmtPhone(l.phone) : '')}</small></div></div></td>
    <td class="hm">${esc(l.source)}<div class="sub">${esc(l.listing)}</div></td><td><span style="text-transform:capitalize">${esc(l.intent)}</span><div class="sub">${qual(l.qualification)}</div></td>
-   <td>${pill(l.status)}</td><td class="hm">${esc(l.agent || '-')}</td><td class="hm">${secs(l.first_reply_seconds)}</td><td>${ago(l.last_activity)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">No leads match.</div>'}</div>`;
+   <td>${pill(l.status)}</td><td class="hm">${esc(l.agent || '-')}</td><td class="hm">${secs(l.first_reply_seconds)}</td><td>${ago(l.last_activity)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">No leads match. Clear the search or pick another status.</div>'}</div>
+  <aside class="pane" id="pane" aria-label="Lead details" tabindex="-1"></aside></div>`;
   document.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { state.status = b.dataset.s; still = true; leads(); });
   let t; $('#q').oninput = e => { clearTimeout(t); t = setTimeout(async () => { state.q = e.target.value; still = true; const pos = e.target.selectionStart; await leads(); const i = $('#q'); i.focus(); i.setSelectionRange(pos, pos); }, 350); };
   bindLeadClicks(); polish();
+  if (state.openId && wide()) openLead(state.openId, true);
 }
+const wide = () => matchMedia('(min-width:1200px)').matches;
 function bindLeadClicks() { document.querySelectorAll('[data-lead]').forEach(el => { el.onclick = () => openLead(el.dataset.lead); if (!el.matches('button,a')) { if (!el.hasAttribute('tabindex')) { el.tabIndex = 0; el.setAttribute('role', 'button'); } } if (!el.matches('button,a')) el.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openLead(el.dataset.lead); } }; }); }
 
 // Group messages into touches: a call (voice messages, gap < 30 min) with any WhatsApp message sent within 3 min of it attached,
@@ -158,11 +161,19 @@ function groupTouches(msgs) {
   return out;
 }
 
-async function openLead(id) {
-  closeDrawer(true);
-  document.body.insertAdjacentHTML('beforeend', '<div class="scrim" id="sc"></div><div class="drawer" id="dr" role="dialog" aria-modal="true" aria-label="Lead details" tabindex="-1"><div class="skeleton mb"></div><div class="skeleton"></div></div>');
-  $('#sc').onclick = () => closeDrawer();
-  opener = document.activeElement;
+async function openLead(id, restore) {
+  const split = $('#view .split'), inPane = !!split && wide();
+  if (!restore) opener = document.activeElement;
+  let host;
+  if (inPane) {
+    closeDrawer(true); state.openId = id; split.classList.add('has-pane'); host = $('#pane');
+    host.innerHTML = '<div class="skeleton mb"></div><div class="skeleton"></div>';
+    document.querySelectorAll('tr.row').forEach(r => { const on = String(r.dataset.lead) === String(id); r.classList.toggle('sel', on); on ? r.setAttribute('aria-current', 'true') : r.removeAttribute('aria-current'); });
+  } else {
+    closeDrawer(true);
+    document.body.insertAdjacentHTML('beforeend', '<div class="scrim" id="sc"></div><div class="drawer" id="dr" role="dialog" aria-modal="true" aria-label="Lead details" tabindex="-1"><div class="skeleton mb"></div><div class="skeleton"></div></div>');
+    $('#sc').onclick = () => closeDrawer(); host = $('#dr');
+  }
   try {
     const [l, t] = await Promise.all([api('/leads/' + id), api(`/leads/${id}/transcript`)]);
     const handoff = l.status === 'handoff', persona = esc(state.me.persona), q = l.qualification;
@@ -179,26 +190,28 @@ async function openLead(id) {
       return g.msgs.map(m => `<div class="msg ${m.dir}">${esc(m.body)}<small>${ic('chat', 'sm')}${m.dir === 'in' ? 'Lead' : persona} on WhatsApp &middot; ${fmtDT(m.ts)}</small></div>`).join('');
     }).join('');
     const reason = l.brief.handoff_reason;
-    $('#dr').innerHTML = `<div class="dh">${avatar(l, 'lg')}<div style="flex:1;min-width:0"><h2>${esc(label(l))}</h2><div class="sub">${[l.name ? fmtPhone(l.phone) : '', l.source, l.listing].filter(Boolean).map(esc).join(' &middot; ')}</div></div>${pill(l.status)}<button class="ibtn" id="cl" aria-label="Close">${ic('x')}</button></div>
-    <div class="facts"><div class="fact"><span>Wants to</span><b style="text-transform:capitalize">${esc(l.intent === 'unknown' ? 'Not known' : l.intent)}</b></div><div class="fact"><span>Budget</span><b>${q.budget_aed ? esc(money(q.budget_aed)) : '-'}</b></div>
-     <div class="fact"><span>Area</span><b>${esc(q.area || '-')}</b></div><div class="fact"><span>Agent</span><b>${esc(l.agent || 'Unassigned')}</b></div><div class="fact"><span>First reply</span><b>${secs(l.first_reply_seconds)}</b></div></div>
-    <div class="tl">${tiles.join('') || '<span class="sub">No contact yet.</span>'}</div>
-    <div class="dgrid"><div class="card"><h3>Conversation</h3><div class="thread">${thread || '<span class="sub">No messages yet.</span>'}</div></div>
-    <div style="display:grid;gap:16px;align-content:start">
-     <div class="card brief ${handoff ? 'hand' : ''}"><h3>${handoff ? 'Handoff brief: needs you' : 'Carmen\'s running brief'}</h3><p>${esc(l.brief.summary)}</p>
+    host.innerHTML = `<div class="lp"><div class="lh">${avatar(l, 'lg')}<div style="flex:1;min-width:0"><h2>${esc(label(l))}</h2><div class="sub">${[l.name ? fmtPhone(l.phone) : '', l.source, l.listing].filter(Boolean).map(esc).join(' &middot; ')}</div></div>${pill(l.status)}<button class="ibtn" id="cl" aria-label="Close">${ic('x')}</button></div>
+    <section class="brief ${handoff ? 'hand' : ''}"><h3>${handoff ? 'Needs you: handoff brief' : 'Carmen\'s running brief'}</h3><p>${esc(l.brief.summary)}</p>
       ${reason ? `<div class="why">${ic('alert', 'sm')}<div><b>Why Carmen handed over</b><br>${esc(reason)}</div></div>` : ''}
-      ${l.brief.missing.length ? `<p class="miss">Still unknown: ${l.brief.missing.map(m => esc(F[m] || m)).join(', ')}</p>` : ''}</div>
-     <div class="card"><h3>Qualification</h3><dl class="kv">${Object.entries(F).map(([k, n]) => `<dt>${n}</dt><dd>${q[k] != null ? esc(k === 'budget_aed' ? money(q[k]) : q[k]) : '<span class="miss">Missing</span>'}</dd>`).join('')}</dl></div>
-     <div class="card"><h3>Viewings</h3>${l.viewings.length ? l.viewings.map(v => `<div style="padding:4px 0">${fmtDT(v.start)} &middot; ${esc(v.agent || 'Unassigned')} <span class="pill ${esc(v.status)}">${esc(v.status)}</span></div>`).join('') : '<span class="sub">None booked.</span>'}
-      ${l.offered_slots.length ? `<div class="sub" style="margin-top:8px">Offered: ${l.offered_slots.map(fmtDT).join('; ')}</div>` : ''}</div>
-     <div class="card"><h3>Audit trail</h3>${t.audit.length ? t.audit.map(a => `<div class="aud"><time>${fmtDT(a.ts)}</time><div><b>${esc(auditText(a))}</b></div></div>`).join('') : '<span class="sub">Nothing logged.</span>'}</div></div></div>`;
-    $('#cl').onclick = () => closeDrawer(); polish(); $('#dr')?.focus({preventScroll: true});
-  } catch (e) { $('#dr').innerHTML = `<div class="empty">Could not load this lead: ${esc(e.message)}</div>`; }
+      ${l.brief.missing.length ? `<p class="miss">Still unknown: ${l.brief.missing.map(m => esc(F[m] || m)).join(', ')}</p>` : ''}</section>
+    <div class="facts"><div class="fact"><span>Wants to</span><b>${esc(l.intent === 'unknown' ? 'Not known' : l.intent.charAt(0).toUpperCase() + l.intent.slice(1))}</b></div><div class="fact"><span>Budget</span><b>${q.budget_aed ? esc(money(q.budget_aed)) : '-'}</b></div>
+     <div class="fact"><span>Area</span><b>${esc(q.area || '-')}</b></div><div class="fact"><span>Agent</span><b>${esc(l.agent || 'Unassigned')}</b></div><div class="fact"><span>First reply</span><b>${secs(l.first_reply_seconds)}</b></div></div>
+    <section class="panel"><h3>Conversation</h3><div class="tl">${tiles.join('')}</div><div class="thread" style="margin-top:10px">${thread || '<span class="sub">No messages yet.</span>'}</div></section>
+    <section class="panel"><h3>Qualification</h3><dl class="kv">${Object.entries(F).map(([k, n]) => `<dt>${n}</dt><dd>${q[k] != null ? esc(k === 'budget_aed' ? money(q[k]) : q[k]) : '<span class="miss">Missing</span>'}</dd>`).join('')}</dl></section>
+    <section class="panel"><h3>Viewings</h3>${l.viewings.length ? l.viewings.map(v => `<div style="padding:4px 0">${fmtDT(v.start)} &middot; ${esc(v.agent || 'Unassigned')} <span class="pill ${esc(v.status)}">${esc(v.status)}</span></div>`).join('') : '<span class="sub">None booked.</span>'}
+      ${l.offered_slots.length ? `<div class="sub" style="margin-top:8px">Offered: ${l.offered_slots.map(fmtDT).join('; ')}</div>` : ''}</section>
+    <section class="panel"><h3>Audit trail</h3>${t.audit.length ? t.audit.map(a => `<div class="aud"><time>${fmtDT(a.ts)}</time><div><b>${esc(auditText(a))}</b></div></div>`).join('') : '<span class="sub">Nothing logged.</span>'}</section></div>`;
+    $('#cl').onclick = () => closeDrawer(); polish(); host.focus({preventScroll: true});
+  } catch (e) { host.innerHTML = `<div class="empty">Could not load this lead: ${esc(e.message)}. Close it and try again.</div>`; }
 }
 let opener = null;
 function closeDrawer(instant) {
+  const pane = $('#pane');
+  if (pane && pane.innerHTML) { pane.innerHTML = ''; pane.parentElement.classList.remove('has-pane'); state.openId = null;
+    document.querySelectorAll('tr.row.sel').forEach(r => { r.classList.remove('sel'); r.removeAttribute('aria-current'); });
+    if (instant !== true) { if (opener && document.contains(opener)) opener.focus({preventScroll: true}); opener = null; } return; }
   const sc = $('#sc'), dr = $('#dr'); if (!sc && !dr) return;
-  if (instant !== true && opener && document.contains(opener)) opener.focus({preventScroll: true}); opener = null;
+  if (instant !== true) { if (opener && document.contains(opener)) opener.focus({preventScroll: true}); opener = null; }
   if (instant === true || reduced) { sc?.remove(); dr?.remove(); return; }
   sc?.classList.add('closing'); dr?.classList.add('closing'); sc?.removeAttribute('id'); dr?.removeAttribute('id');
   setTimeout(() => { document.querySelectorAll('.closing').forEach(e => e.remove()); }, 210);
@@ -223,8 +236,8 @@ async function viewings() {
     return `<div class="c ${k === todayK ? 'today' : ''}">${evs.map(v => `<div class="ev ${esc(v.status)}" data-lead="${v.lead_id}" style="top:${mn(v.start) / 60 * 48}px;height:${Math.max(26, (new Date(v.end) - new Date(v.start)) / 3600000 * 48)}px"><b>${fmtT(v.start)}</b> ${esc(v.lead_name)}</div>`).join('')}</div>`; }).join(''); }
   $('#view').innerHTML = `<div class="top" style="margin-bottom:12px"><div class="chips"><button class="chip ${state.agent === '' ? 'on' : ''}" data-a="">All agents</button>${agents.map(a => `<button class="chip ${state.agent === a ? 'on' : ''}" data-a="${esc(a)}">${esc(a || 'Unassigned')}</button>`).join('')}</div><span class="grow"></span>
   <button class="ibtn" id="pw" aria-label="Previous week">${ic('left', 'sm')}</button><b>${days[0].toLocaleDateString([], {day: 'numeric', month: 'short'})} to ${days[6].toLocaleDateString([], {day: 'numeric', month: 'short'})}</b><button class="ibtn" id="nw" aria-label="Next week">${ic('right', 'sm')}</button><button class="btn o" id="tw">Today</button></div>
-  <div class="grid" style="grid-template-columns:minmax(0,2.3fr) minmax(0,1fr)"><div class="card calw"><div class="cal">${cells}</div></div>
-  <div class="card today-l"><h3>Today</h3>${todays.length ? todays.map(v => `<div class="it" data-lead="${v.lead_id}"><b style="width:64px">${fmtT(v.start)}</b><div><b>${esc(v.lead_name)}</b><div class="sub">${esc(v.agent || 'Unassigned')}${v.listing ? ' &middot; ' + esc(v.listing) : ''}</div></div></div>`).join('') : '<p class="sub" style="margin:0">No viewings today.</p>'}</div></div>`;
+  <div class="vgrid"><div class="panel calw"><div class="cal">${cells}</div></div>
+  <div class="panel today-l"><h3>Today</h3>${todays.length ? todays.map(v => `<div class="it" data-lead="${v.lead_id}"><b style="width:64px">${fmtT(v.start)}</b><div><b>${esc(v.lead_name)}</b><div class="sub">${esc(v.agent || 'Unassigned')}${v.listing ? ' &middot; ' + esc(v.listing) : ''}</div></div></div>`).join('') : '<p class="sub" style="margin:0">No viewings today.</p>'}</div></div>`;
   document.querySelectorAll('[data-a]').forEach(b => b.onclick = () => { state.agent = b.dataset.a; still = true; viewings(); });
   $('#pw').onclick = () => { state.weekOffset--; still = true; viewings(); }; $('#nw').onclick = () => { state.weekOffset++; still = true; viewings(); }; $('#tw').onclick = () => { state.weekOffset = 0; still = true; viewings(); };
   bindLeadClicks();
@@ -236,7 +249,7 @@ async function render() {
   closeDrawer(true); const wasStill = still; still = false;
   if (!state.me) { try { state.me = await api('/me'); } catch { return loginView(); } }
   const r = (location.hash.replace('#/', '') || 'dashboard');
-  still = wasStill && r === 'leads';
+  still = wasStill && r === 'leads'; if (r !== 'leads') state.openId = null;
   try { await (ROUTES[r] || dashboard)(); } catch (e) { if (e.message !== 'signed out') $('#view') && ($('#view').innerHTML = `<div class="empty">Something went wrong: ${esc(e.message)}</div>`); }
 }
 addEventListener('hashchange', () => { still = false; render(); });
