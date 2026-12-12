@@ -30,7 +30,7 @@ uvicorn carmen.api:app --port 8000
 | `GET /leads`, `/leads/{id}/transcript`, `/report/weekly?text=true` | broker and owner views |
 
 ## Voice (inbound, LiveKit)
-`carmen/voice_core.py` + `carmen/voice_agent.py`: callers talk to the same service over LiveKit SIP with Sarvam STT (Deepgram selectable) and Cartesia or ElevenLabs TTS. Runbook and Mumbai test script: `docs/06-voice-livekit.md`. Not yet run against live vendors.
+`carmen/voice_core.py` + `carmen/voice_agent.py`: callers talk to the same service over LiveKit SIP with STT and TTS through LiveKit Inference by default (Cartesia models, billed via LiveKit; Sarvam, Deepgram, direct Cartesia and ElevenLabs selectable). Runbook and Mumbai test script: `docs/06-voice-livekit.md`. Not yet run against live vendors.
 
 ## Deploy
 `render.yaml` + `docs/07-deploy-render.md`: one Render web service (singapore) running the API and the voice worker on a shared disk.

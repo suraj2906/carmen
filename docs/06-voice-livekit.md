@@ -6,8 +6,8 @@ Built: `carmen/voice_core.py` (call logic, fully tested offline) and `carmen/voi
 
 ```
 caller -> carrier number -> SIP trunk -> LiveKit room
-   -> VAD (Silero) -> STT (Sarvam | Deepgram) -> CarmenAgent.llm_node -> VoiceCall.hear
-   -> Service (rules or Claude, compliance, booking, audit) -> TTS (Cartesia | ElevenLabs) -> caller
+   -> VAD (Silero) -> STT (LiveKit Inference | Sarvam | Deepgram) -> CarmenAgent.llm_node -> VoiceCall.hear
+   -> Service (rules or Claude, compliance, booking, audit) -> TTS (LiveKit Inference | Cartesia | ElevenLabs) -> caller
 ```
 
 - LiveKit's "LLM" step is replaced by Carmen's own service (`llm_node` override). Qualification, guardrails, slot booking, opt-out, handoff, audit log and broker WhatsApp alerts are the same code as WhatsApp.
@@ -34,7 +34,7 @@ python scripts/voice_cost.py --stt-min <price> --tts-1k-chars <price> [--livekit
 
 Because the call logic is rules-first, the LLM cost can be near zero when the rule brain handles the turn. With `ANTHROPIC_API_KEY` set, free-form speech (for example "one point five crore") is handled by Claude and costs tokens.
 
-Voice choice: **Cartesia** (default, low latency, cheaper) or **ElevenLabs** (often more natural). Set `CARMEN_TTS` and `CARMEN_TTS_VOICE`; listen to 3 voices on your own phone before choosing.
+Default voice path: **LiveKit Inference** (Cartesia `sonic-3` for TTS, Cartesia `ink-whisper` for STT), billed through the LiveKit Cloud account, so no separate Cartesia or Sarvam account is needed. Inference pricing is not verified here: check LiveKit's pricing page. Optional: direct Cartesia, ElevenLabs (often more natural), Sarvam, Deepgram. Set `CARMEN_TTS` and `CARMEN_TTS_VOICE`; listen to 3 voices on your own phone before choosing.
 
 ## Mumbai test line: setup
 
@@ -42,7 +42,7 @@ Prerequisites you must do yourself (accounts, ID, payment):
 
 1. **LiveKit Cloud project** (or a self-hosted server) and its URL, API key and secret.
 2. **An Indian phone number that can send calls to LiveKit over SIP.** Pick a provider that offers SIP trunking and Indian numbers and complete its business KYC (this can take days). Confirm with the provider that SIP trunking to LiveKit is supported.
-3. **API keys**: Sarvam (STT), Cartesia (TTS; ElevenLabs optional) and Anthropic. Deepgram only if you switch STT for Dubai.
+3. **API keys**: only Anthropic, on top of LiveKit. STT and TTS go through LiveKit Inference. Sarvam, Cartesia, ElevenLabs or Deepgram keys are needed only if you switch to those providers.
 4. **WhatsApp Business**: for the agent alerts and the booking confirmation. Meta's test number can message up to 5 verified phones, which covers you and your mother. Create the templates `lead_first_touch`, `lead_nudge`, `viewing_confirmation`.
 5. **A small host** with HTTPS (the WhatsApp webhook needs it) running two processes from the same image: `carmen api` and `carmen voice`, sharing a `/data` volume. Put keys in the host's secret store, never in git or chat.
 
@@ -71,21 +71,26 @@ Inbound SIP, in LiveKit (check field names against LiveKit's current SIP docs; t
 
 The worker reads the caller's number from the SIP participant attribute `sip.phoneNumber` and the dialled number from `sip.trunkPhoneNumber`. If those names differ in your LiveKit version, the lead will be created with no phone and the call ends as an anonymous caller: that is the signal to fix the attribute name in `voice_agent.entrypoint`.
 
-## Speech-to-text: Sarvam by default
+## Speech and voice providers
 
-`CARMEN_STT=sarvam` (default) uses Sarvam `saaras:v4` through LiveKit's Sarvam plugin. `CARMEN_STT=deepgram` switches back to Deepgram Nova-3, which is what Dubai needs, because **Sarvam's language list is Indian languages only and has no Arabic**.
+`CARMEN_STT` = `inference` (default) | `sarvam` | `deepgram`. `CARMEN_TTS` = `inference` (default) | `cartesia` | `elevenlabs`. Inference needs only `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`; the worker fails to build the STT/TTS without them.
 
 | Setting | Default | Notes |
 |---|---|---|
-| `CARMEN_STT_LANG` | `unknown` | Auto-detect for Hindi, English and Hinglish. Try fixed `hi-IN` or `en-IN` if detection flips mid-call |
-| `CARMEN_STT_MODE` | `transcribe` | Other Sarvam modes exist; try them if Hinglish text comes out badly |
-| `CARMEN_STT_KEYTERMS` | Mumbai and Dubai area names, agency name, "BHK", "lakh", "crore", "RERA" (max 50) | Biases recognition toward words the buyer will say. `saaras:v4` only |
-| `SARVAM_API_KEY` | none | Enter on the host, not in chat |
+| `CARMEN_STT_MODEL` | `cartesia/ink-whisper` | Inference STT model id |
+| `CARMEN_STT_LANG` | `hi` | Not confirmed whether Inference STT offers auto-detect for Hinglish; test it. Sarvam path uses `unknown` (auto) |
+| `CARMEN_STT_KEYTERMS` | off | Opt-in for Inference (support unconfirmed). On the Sarvam path defaults to Mumbai and Dubai area names, max 50, `saaras:v4` only |
+| `CARMEN_TTS_MODEL` | `cartesia/sonic-3` | Inference TTS model id |
+| `CARMEN_TTS_LANG` | `hi` | Set once per call |
+| `CARMEN_TTS_VOICE` | empty (model default) | A Cartesia voice id; none are known to me, pick one by listening |
+| `CARMEN_TEST_CALLER` | empty | Stand-in caller number for browser/playground tests, which have no SIP caller ID |
+
+Sarvam's language list has no Arabic, and Arabic support on Inference or Deepgram is unconfirmed, so Dubai STT is still open.
 
 Things this changes downstream, which the next round of work has to cover:
 
 - **Hindi arrives as text in Devanagari or romanised form, depending on mode.** The rule brain only understands English, so a Hindi caller gets English replies from the fallback. For Hindi and Hinglish the Claude brain must be on (`ANTHROPIC_API_KEY`; the plan uses `CARMEN_MODEL=claude-haiku-5-5`). Its prompt is still the short WhatsApp one; the plan's spoken-style voice prompt is not written yet.
-- **TTS language must follow the caller.** `CARMEN_TTS_LANG=hi` with a Cartesia Hindi voice (set `CARMEN_TTS_VOICE` to the voice id you pick) for the Mumbai test. It is set once per call, not per turn.
+- **TTS language must follow the caller.** `CARMEN_TTS_LANG=hi` with a Hindi-capable Cartesia voice (set `CARMEN_TTS_VOICE` to the voice id you pick) for the Mumbai test. It is set once per call, not per turn.
 - **Turn detector, adaptive interruptions, Krisp and the background sound from the plan are not wired yet.** The worker uses Silero VAD and LiveKit's defaults.
 
 ## Test script (you or your mother as the buyer)
@@ -101,8 +106,12 @@ Record per call: time to first word, number of misheard turns, whether the voice
 
 ## Known limits and next steps
 
-- Arabic needs a different STT (Sarvam has none): Deepgram if it supports it (the plan says to confirm), or the research doc's Maqsam / CNTXT Munsit. Hindi and Hinglish depend on the Claude brain being on (see above).
+- Arabic is unconfirmed on every provider here (Sarvam has none): check Inference and Deepgram, or the research doc's Maqsam / CNTXT Munsit. Hindi and Hinglish depend on the Claude brain being on (see above).
 - The rule brain understands digits, "k/m/lakh/crore" and Dubai and Mumbai area names, and takes short free-text answers for the area. Spoken number words ("one point five crore") need the Claude brain.
 - Handoff ends the call with "an agent will contact you". Live call transfer to the broker is not built.
 - Outbound calls: needs the legal answers in `docs/03-compliance.md` first.
 - Dubai go-live needs a UAE number from a licensed carrier (open question in the research doc) and a UAE-region LiveKit deployment if data location matters.
+
+## Browser voice test (no phone number needed)
+
+Env vars: `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `ANTHROPIC_API_KEY`, `CARMEN_TEST_CALLER` (e.g. a stand-in number). Open the LiveKit Cloud agents playground and dispatch the agent by name `carmen-voice` (`CARMEN_VOICE_AGENT_NAME`). `CARMEN_BROKERS` and `WHATSAPP_*` only add alerts and confirmations; without them Carmen runs in dry-run.

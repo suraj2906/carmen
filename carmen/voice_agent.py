@@ -1,8 +1,8 @@
 """LiveKit voice worker for Carmen (inbound calls via SIP).
 
-Pipeline:  caller -> SIP trunk -> LiveKit room -> VAD -> STT (Sarvam by default; Deepgram selectable)
+Pipeline:  caller -> SIP trunk -> LiveKit room -> VAD -> STT (LiveKit Inference by default; Sarvam or Deepgram selectable)
            -> CarmenAgent.llm_node -> VoiceCall.hear -> Service (rules + Claude, compliance, booking)
-           -> TTS (Cartesia or ElevenLabs) -> caller
+           -> TTS (a Cartesia voice via LiveKit Inference by default; Cartesia or ElevenLabs direct) -> caller
 
 The "LLM" step is Carmen's own service, so qualification, guardrails, booking, opt-out and the
 audit log are identical to WhatsApp. Run:  python -m carmen.voice_agent dev   (or `start` in prod)
@@ -17,7 +17,7 @@ import logging
 import os
 
 from livekit import agents
-from livekit.agents import Agent, AgentSession, JobContext, WorkerOptions, cli, llm
+from livekit.agents import Agent, AgentSession, JobContext, WorkerOptions, cli, inference, llm
 from livekit.plugins import cartesia, deepgram, elevenlabs, sarvam, silero
 
 from .brain import make_brain
@@ -53,35 +53,55 @@ def default_keyterms(agency: str = "") -> list[str]:
 
 
 def build_stt():
-    """CARMEN_STT=sarvam (default, Indian languages incl. Hinglish) or deepgram (e.g. Dubai/Arabic: check support).
+    """CARMEN_STT=inference (default) | sarvam | deepgram.
 
-    Sarvam has no Arabic. For Dubai use deepgram or another Arabic-capable provider.
+    inference: LiveKit Inference, billed through the LiveKit Cloud account, so no extra STT key
+        (it uses LIVEKIT_URL / LIVEKIT_API_KEY / LIVEKIT_API_SECRET). Default model cartesia/ink-whisper.
+    sarvam:    direct Sarvam plugin (SARVAM_API_KEY). Indian languages incl. Hinglish; no Arabic.
+    deepgram:  direct Deepgram plugin (DEEPGRAM_API_KEY); check Arabic support before Dubai.
     """
-    provider = os.environ.get("CARMEN_STT", "sarvam").lower()
+    provider = os.environ.get("CARMEN_STT", "inference").lower()
+    env = os.environ.get
+    if provider == "inference":
+        kw = {}
+        raw = env("CARMEN_STT_KEYTERMS")                         # opt-in: not confirmed for every Inference model
+        if raw:
+            kw["extra_kwargs"] = {"keyterm": [t.strip() for t in raw.split(",") if t.strip()]}
+        return inference.STT(env("CARMEN_STT_MODEL", "cartesia/ink-whisper"), language=env("CARMEN_STT_LANG", "hi"), **kw)
     if provider == "sarvam":
-        model = os.environ.get("CARMEN_STT_MODEL", "saaras:v4")
+        model = env("CARMEN_STT_MODEL", "saaras:v4")
         # "unknown" = auto-detect (Hindi / English / Hinglish); or a fixed code such as hi-IN, en-IN.
         kw = {}
         if model == "saaras:v4":                                   # key terms are only accepted by v4
-            raw = os.environ.get("CARMEN_STT_KEYTERMS")
-            kw["keyterms"] = [t.strip() for t in raw.split(",") if t.strip()] if raw is not None else default_keyterms(os.environ.get("CARMEN_AGENCY_NAME", ""))
-        return sarvam.STT(model=model, language=os.environ.get("CARMEN_STT_LANG", "unknown"),
-                          mode=os.environ.get("CARMEN_STT_MODE", "transcribe"), **kw)
+            raw = env("CARMEN_STT_KEYTERMS")
+            kw["keyterms"] = [t.strip() for t in raw.split(",") if t.strip()] if raw is not None else default_keyterms(env("CARMEN_AGENCY_NAME", ""))
+        return sarvam.STT(model=model, language=env("CARMEN_STT_LANG", "unknown"), mode=env("CARMEN_STT_MODE", "transcribe"), **kw)
     if provider == "deepgram":
-        return deepgram.STT(model=os.environ.get("CARMEN_STT_MODEL", "nova-3"),
-                            language=os.environ.get("CARMEN_STT_LANG", "en-IN"), smart_format=True, numerals=True)
-    raise ValueError(f"CARMEN_STT must be 'sarvam' or 'deepgram', got {provider!r}")
+        return deepgram.STT(model=env("CARMEN_STT_MODEL", "nova-3"), language=env("CARMEN_STT_LANG", "en-IN"),
+                            smart_format=True, numerals=True)
+    raise ValueError(f"CARMEN_STT must be 'inference', 'sarvam' or 'deepgram', got {provider!r}")
 
 
 def build_tts():
-    provider = os.environ.get("CARMEN_TTS", "cartesia").lower()
-    voice = os.environ.get("CARMEN_TTS_VOICE", "")
-    lang = os.environ.get("CARMEN_TTS_LANG", "en")
+    """CARMEN_TTS=inference (default) | cartesia | elevenlabs.
+
+    inference: a Cartesia voice through LiveKit Inference (no Cartesia key; billed via LiveKit Cloud).
+        CARMEN_TTS_VOICE is a Cartesia voice id; leave it empty to use the model's default voice.
+    cartesia / elevenlabs: direct plugins (CARTESIA_API_KEY / ELEVEN_API_KEY).
+    """
+    provider = os.environ.get("CARMEN_TTS", "inference").lower()
+    env = os.environ.get
+    voice, lang = env("CARMEN_TTS_VOICE", ""), env("CARMEN_TTS_LANG", "hi")
+    if provider == "inference":
+        kw = {"voice": voice} if voice else {}
+        return inference.TTS(env("CARMEN_TTS_MODEL", "cartesia/sonic-3"), language=lang, **kw)
     if provider == "elevenlabs":
         kw = {"voice_id": voice} if voice else {}
-        return elevenlabs.TTS(model=os.environ.get("CARMEN_TTS_MODEL", "eleven_turbo_v2_5"), **kw)
-    kw = {"voice": voice} if voice else {}
-    return cartesia.TTS(model=os.environ.get("CARMEN_TTS_MODEL", "sonic-3"), language=lang, **kw)
+        return elevenlabs.TTS(model=env("CARMEN_TTS_MODEL", "eleven_turbo_v2_5"), **kw)
+    if provider == "cartesia":
+        kw = {"voice": voice} if voice else {}
+        return cartesia.TTS(model=env("CARMEN_TTS_MODEL", "sonic-3"), language=lang, **kw)
+    raise ValueError(f"CARMEN_TTS must be 'inference', 'cartesia' or 'elevenlabs', got {provider!r}")
 
 
 def last_user_text(chat_ctx: llm.ChatContext) -> str:
@@ -127,6 +147,8 @@ async def entrypoint(ctx: JobContext) -> None:
     participant = await ctx.wait_for_participant()
     attrs = participant.attributes or {}
     caller = attrs.get("sip.phoneNumber", "")            # attribute names per LiveKit SIP docs; verify on first call
+    if not caller:                                       # browser/playground test: no SIP leg, so use a stand-in number
+        caller = os.environ.get("CARMEN_TEST_CALLER", "")
     called = attrs.get("sip.trunkPhoneNumber", "")
     call = VoiceCall(get_service(), caller, called)
     agent = CarmenAgent(call, ctx)

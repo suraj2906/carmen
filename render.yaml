@@ -79,19 +79,18 @@ services:
         value: carmen-voice
       - key: CARMEN_VOICE_IDLE_PROCS
         value: "1"
+      # Speech-to-text and text-to-speech run on LiveKit Inference, billed through the LiveKit Cloud
+      # account: no Sarvam, Deepgram or Cartesia keys. To use those directly, set CARMEN_STT / CARMEN_TTS
+      # and add the matching key by hand (see docs/06-voice-livekit.md).
       - key: CARMEN_STT
-        value: sarvam
-      - key: SARVAM_API_KEY
-        sync: false
+        value: inference
       - key: CARMEN_STT_MODEL
-        value: saaras:v4
+        value: cartesia/ink-whisper
       - key: CARMEN_STT_LANG
-        value: unknown
+        value: hi
       - key: CARMEN_TTS
-        value: cartesia
-      - key: CARTESIA_API_KEY
-        sync: false
+        value: inference
+      - key: CARMEN_TTS_MODEL
+        value: cartesia/sonic-3
       - key: CARMEN_TTS_LANG
         value: hi
-      - key: CARMEN_TTS_VOICE             # Cartesia voice id you pick after listening to samples
-        sync: false

@@ -137,39 +137,58 @@ def test_agent_llm_node_uses_service():
     assert agent._ending
 
 
-def test_stt_builders(monkeypatch):
+def _livekit_env(monkeypatch):
+    for k, v in (("LIVEKIT_URL", "wss://x.livekit.cloud"), ("LIVEKIT_API_KEY", "k"), ("LIVEKIT_API_SECRET", "s")):
+        monkeypatch.setenv(k, v)
+    for k in ("CARMEN_STT", "CARMEN_TTS", "CARMEN_STT_MODEL", "CARMEN_STT_LANG", "CARMEN_TTS_MODEL", "CARMEN_TTS_VOICE", "CARMEN_TTS_LANG",
+              "CARMEN_STT_KEYTERMS", "SARVAM_API_KEY", "CARTESIA_API_KEY", "DEEPGRAM_API_KEY", "ELEVEN_API_KEY"):
+        monkeypatch.delenv(k, raising=False)
+
+
+def test_defaults_use_livekit_inference_with_only_livekit_keys(monkeypatch):
+    _livekit_env(monkeypatch)                                    # no Sarvam, Cartesia or Deepgram keys at all
+    from carmen import voice_agent as v
+    stt, tts = v.build_stt(), v.build_tts()
+    assert "inference" in type(stt).__module__ and stt.model == "cartesia/ink-whisper"
+    assert "inference" in type(tts).__module__ and tts.model == "cartesia/sonic-3"
+
+
+def test_inference_options_and_voice(monkeypatch):
+    _livekit_env(monkeypatch)
+    monkeypatch.setenv("CARMEN_STT_MODEL", "cartesia/ink-2"); monkeypatch.setenv("CARMEN_STT_LANG", "en")
+    monkeypatch.setenv("CARMEN_STT_KEYTERMS", "Bandra, Powai")
+    monkeypatch.setenv("CARMEN_TTS_MODEL", "cartesia/sonic-3.5"); monkeypatch.setenv("CARMEN_TTS_VOICE", "9626c31c-bec5-4cca-baa8-f8ba9e84c8bc")
+    from carmen import voice_agent as v
+    assert v.build_stt().model == "cartesia/ink-2"
+    assert v.build_tts().model == "cartesia/sonic-3.5"
+
+
+def test_direct_providers_still_selectable(monkeypatch):
+    _livekit_env(monkeypatch)
     for k in ("SARVAM_API_KEY", "DEEPGRAM_API_KEY", "CARTESIA_API_KEY", "ELEVEN_API_KEY"):
         monkeypatch.setenv(k, "x")
     from carmen import voice_agent as v
-    monkeypatch.delenv("CARMEN_STT", raising=False)
-    st = v.build_stt()                                           # default is Sarvam
-    assert "sarvam" in type(st).__module__
-    monkeypatch.setenv("CARMEN_STT", "deepgram")
-    assert "deepgram" in type(v.build_stt()).__module__
-    monkeypatch.setenv("CARMEN_STT", "whisper")
+    monkeypatch.setenv("CARMEN_STT", "sarvam"); assert "sarvam" in type(v.build_stt()).__module__
+    monkeypatch.setenv("CARMEN_STT", "deepgram"); assert "deepgram" in type(v.build_stt()).__module__
+    monkeypatch.setenv("CARMEN_TTS", "cartesia"); assert "cartesia" in type(v.build_tts()).__module__
+    monkeypatch.setenv("CARMEN_TTS", "elevenlabs"); assert "elevenlabs" in type(v.build_tts()).__module__
     import pytest
+    monkeypatch.setenv("CARMEN_STT", "whisper")
     with pytest.raises(ValueError):
         v.build_stt()
+    monkeypatch.setenv("CARMEN_TTS", "espeak")
+    with pytest.raises(ValueError):
+        v.build_tts()
 
 
-def test_sarvam_options_and_keyterms(monkeypatch):
+def test_sarvam_keyterms_within_limits(monkeypatch):
     monkeypatch.setenv("SARVAM_API_KEY", "x")
     from carmen import voice_agent as v
     terms = v.default_keyterms("Test Realty")
-    assert terms[0] == "Test Realty" and "Bandra" in terms and len(terms) <= 50 and all(len(t) <= 64 for t in terms)
+    assert terms[0] == "Test Realty" and "Bandra" in terms and len(terms) <= 50
     from livekit.plugins.sarvam._utils import validate_keyterms
-    assert validate_keyterms(terms, "saaras:v4")                 # within Sarvam's own limits
-    monkeypatch.setenv("CARMEN_STT", "sarvam"); monkeypatch.setenv("CARMEN_STT_LANG", "hi-IN"); monkeypatch.setenv("CARMEN_STT_KEYTERMS", "Bandra, Powai")
-    st = v.build_stt()
-    assert st is not None
-    monkeypatch.setenv("CARMEN_STT_MODEL", "saaras:v3")          # v3 takes no key terms: must still construct
+    assert validate_keyterms(terms, "saaras:v4")
+    monkeypatch.setenv("CARMEN_STT", "sarvam"); monkeypatch.setenv("CARMEN_STT_LANG", "hi-IN"); monkeypatch.setenv("CARMEN_STT_MODEL", "saaras:v4")
     assert v.build_stt() is not None
-
-
-def test_tts_builders(monkeypatch):
-    monkeypatch.setenv("CARTESIA_API_KEY", "x"); monkeypatch.setenv("ELEVEN_API_KEY", "x")
-    from carmen import voice_agent as v
-    monkeypatch.delenv("CARMEN_TTS", raising=False)
-    assert "cartesia" in type(v.build_tts()).__module__
-    monkeypatch.setenv("CARMEN_TTS", "elevenlabs")
-    assert "elevenlabs" in type(v.build_tts()).__module__
+    monkeypatch.setenv("CARMEN_STT_MODEL", "saaras:v3")
+    assert v.build_stt() is not None

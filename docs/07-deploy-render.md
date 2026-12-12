@@ -54,14 +54,12 @@ Secret = enter by hand (or generated), never commit.
 | `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | voice | **yes** | |
 | `CARMEN_VOICE_AGENT_NAME` | voice | no | `carmen-voice`, must match the SIP dispatch rule |
 | `CARMEN_VOICE_IDLE_PROCS` | voice | no | `1`, fewer warm processes means less RAM |
-| `CARMEN_STT` | voice | no | `sarvam` (or `deepgram`) |
-| `SARVAM_API_KEY` | voice | **yes** | |
-| `CARMEN_STT_MODEL`, `CARMEN_STT_LANG` | voice | no | `saaras:v4`, `unknown` |
-| `CARMEN_TTS`, `CARMEN_TTS_LANG` | voice | no | `cartesia`, `hi` |
-| `CARTESIA_API_KEY` | voice | **yes** | |
-| `CARMEN_TTS_VOICE` | voice | no (hand-entered) | the Cartesia voice id you choose |
+| `CARMEN_STT`, `CARMEN_STT_MODEL`, `CARMEN_STT_LANG` | voice | no | `inference`, `cartesia/ink-whisper`, `hi` |
+| `CARMEN_TTS`, `CARMEN_TTS_MODEL`, `CARMEN_TTS_LANG` | voice | no | `inference`, `cartesia/sonic-3`, `hi` |
+| `CARMEN_TTS_VOICE` | voice | no (hand-entered) | optional Cartesia voice id; empty = model default |
+| `CARMEN_TEST_CALLER` | voice | no | stand-in caller for browser tests |
 
-Optional, not in the blueprint (defaults apply): `CARMEN_STT_MODE`, `CARMEN_STT_KEYTERMS`, `CARMEN_TTS_MODEL`. Only if switching providers: `DEEPGRAM_API_KEY` (secret, `CARMEN_STT=deepgram`), `ELEVEN_API_KEY` (secret, `CARMEN_TTS=elevenlabs`).
+Optional, not in the blueprint: `CARMEN_STT_MODE`, `CARMEN_STT_KEYTERMS`. Only if switching providers: `SARVAM_API_KEY` (`CARMEN_STT=sarvam`), `DEEPGRAM_API_KEY` (`CARMEN_STT=deepgram`), `CARTESIA_API_KEY` (`CARMEN_TTS=cartesia`), `ELEVEN_API_KEY` (`CARMEN_TTS=elevenlabs`). The default needs only the three LIVEKIT_* vars plus `ANTHROPIC_API_KEY`.
 
 ## Not verified
 
