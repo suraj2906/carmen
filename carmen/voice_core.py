@@ -9,6 +9,7 @@ not wired here.
 """
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass
 
@@ -20,6 +21,7 @@ from .service import Service
 _DAYS = {"Mon": "Monday", "Tue": "Tuesday", "Wed": "Wednesday", "Thu": "Thursday", "Fri": "Friday", "Sat": "Saturday", "Sun": "Sunday"}
 _MONTHS = {"Jan": "January", "Feb": "February", "Mar": "March", "Apr": "April", "May": "May", "Jun": "June",
            "Jul": "July", "Aug": "August", "Sep": "September", "Oct": "October", "Nov": "November", "Dec": "December"}
+log = logging.getLogger("carmen.voice.core")
 _ENDING = {Status.BOOKED, Status.HANDOFF, Status.OPTED_OUT}
 
 GREETING = {
@@ -52,7 +54,8 @@ def normalize_transcript(text: str) -> str:
 
 
 class VoiceCall:
-    def __init__(self, svc: Service, caller: str, called: str = ""):
+    def __init__(self, svc: Service, caller: str, called: str = "", fresh: bool = False):
+        self.fresh = fresh                                         # test calls: every call is a brand-new lead
         self.svc = svc
         self.phone = normalize_phone(caller, svc.s.default_cc) or ""
         self.called = called
@@ -66,7 +69,7 @@ class VoiceCall:
             self.svc.store.audit(None, "anonymous_call", self.called, now)
             return VoiceTurn("Hello, this is the virtual assistant for " + s.agency_name +
                              ". I can't see your number, so please message us on WhatsApp or call back with your number visible. Goodbye.", True)
-        lead = self.svc.store.latest_lead_by_phone(self.phone)
+        lead = None if self.fresh else self.svc.store.latest_lead_by_phone(self.phone)
         if lead is None or lead.status in (Status.OPTED_OUT,):
             if lead is not None:                                   # opted out earlier: do not engage
                 self.lead = lead
@@ -77,6 +80,13 @@ class VoiceCall:
             self.svc.store.save_lead(lead)
             self.svc.crm.push({"event": "lead_created", "lead_id": lead.id, "phone": lead.phone, "source": "voice"})
         self.lead = lead
+        if lead.status == Status.HANDOFF:                          # a broker already owns this enquiry: say so, tell them, hang up
+            log.info("voice start: lead %s already in handoff; telling the caller and notifying the broker", lead.id)
+            self.svc.store.audit(lead.id, "call_from_handoff_lead", "caller told a broker has it", now)
+            self.svc._notify_broker(lead, f"{lead.name or lead.phone} called again while waiting for you.")
+            text = "Hello, this is " + s.persona + ", the virtual assistant for " + s.agency_name + ". One of our agents already has your enquiry and will contact you shortly. I've let them know you called. Goodbye."
+            self._say(text)
+            return VoiceTurn(text, True)
         self.svc.store.add_touch(lead.id, "call_in", now, answered=True)   # inbound calls never count toward outbound caps
         self.svc.store.audit(lead.id, "inbound_call", f"to={self.called}", now)
         miss = missing_fields(lead)
@@ -109,7 +119,14 @@ class VoiceCall:
             from datetime import datetime
             from .booking import fmt_slot
             self.svc.confirm_booking_whatsapp(lead, fmt_slot(datetime.fromisoformat(slot), tz=self.svc.s.tz))
-        speech = speakable(reply) if reply else tr(lead.language, "handoff")
+        path = getattr(self.svc, "last_path", "?")
+        if reply:
+            speech = speakable(reply)
+        elif lead.status in _ENDING:
+            speech = tr(lead.language, "handoff")
+        else:
+            speech = "Sorry, I didn't catch that. Could you say it again?"
+        log.info("voice turn: path=%s status=%s->%s said=%r reply=%r", path, before.value, lead.status.value, text[:80], speech[:80])
         if lead.status == Status.BOOKED and before != Status.BOOKED:
             speech += " I'm also sending the details to your WhatsApp."
         return VoiceTurn(speech, lead.status in _ENDING)

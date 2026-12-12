@@ -39,6 +39,7 @@ class Service:
         self.clock = clock
         set_market(settings.currency, settings.rent_period)
         self._voice = False                       # True while handling a phone call turn
+        self.last_path = ""                       # which branch produced the last reply (logged per voice turn)
         self.compliance = Compliance(store, settings)
         self.calendar = Calendar(store, settings)
         self.brokers: list[tuple[str, str]] = []
@@ -117,12 +118,14 @@ class Service:
     def handle_inbound(self, phone: str, text: str, wa_id: str = "", name: str = "", media: str = "", channel: str = "whatsapp") -> str | None:
         """Returns the reply text sent (or None). Safe to call twice with the same wa_id."""
         now = self.clock()
+        self.last_path = "unset"
         lead = self.store.latest_lead_by_phone(phone)
         if lead is None:
             lead = Lead(id=None, phone=phone, name=name, source="whatsapp", language=detect_language(text), created_at=now)
             self.store.save_lead(lead)
             self.crm.push(lead_summary(lead, "lead_created"))
         if not self.store.add_message(Message(lead.id, "in", channel, text or f"[{media}]", now, wa_id)):
+            self.last_path = "duplicate_message"
             return None                                            # webhook retry
         if channel != "voice":                                     # a phone call does not open the WhatsApp 24h window
             lead.last_inbound_at = now
@@ -132,31 +135,39 @@ class Service:
 
         if media and not text:
             reply = "Thanks! I can't open voice notes or attachments yet. Could you type your message?" if lead.language == "en" else "شكراً! لا أستطيع فتح الرسائل الصوتية حالياً. هل يمكنك كتابة رسالتك؟"
+            self.last_path = "media_notice"
             self._send(lead, reply)
             return reply
         if is_opt_out(text):
+            self.last_path = "optout_keyword"
             self.compliance.record_opt_out(lead, now, "keyword")
             reply = tr(lead.language, "optout")
             self._send(lead, reply)
             return reply
         if lead.status == Status.OPTED_OUT:
+            self.last_path = "silent_opted_out_lead"
             return None
         if lead.status == Status.HANDOFF:
+            self.last_path = "silent_lead_already_in_handoff"
             self._notify_broker(lead, f"{lead.name or lead.phone} replied: {text[:200]}")
             return None
         if lead.status in (Status.COLD, Status.BOOKED):
             if lead.status == Status.BOOKED:                       # change/cancel requests belong to a human
+                self.last_path = "handoff_after_booking"
                 self._handoff(lead, "message_after_booking", tr(lead.language, "handoff"))
                 return tr(lead.language, "handoff")
             lead.status, lead.followup_step = Status.QUALIFYING, 0   # re-engaged after going cold
             lead.created_at = now
         if HUMAN_REQUEST.search(text):
+            self.last_path = "handoff_human_keyword"
             reply = tr(lead.language, "handoff")
             self._handoff(lead, "customer_asked_for_human", reply)
             return reply
         if lead.status == Status.AWAITING_SLOT:
+            self.last_path = "slot_reply"
             return self._slot_reply(lead, text)
 
+        self.last_path = f"brain:{type(self.brain).__name__}"
         turn = self.brain.respond(Context(lead, self.store.history(lead.id), text, self.s.agency_name, self.s.persona, channel))
         if turn.intent and lead.intent == Intent.UNKNOWN:
             lead.intent = turn.intent
@@ -164,6 +175,7 @@ class Service:
             lead.language = turn.language
         lead.qualification.update(turn.updates)
         action, reply = turn.action, turn.reply
+        self.last_path += f":{action.value}"
         if action == Action.HANDOFF and not lead.qualification and len(self.store.history(lead.id)) <= 3:
             # a brain handoff on a first turn with nothing known is almost always a misjudged greeting: stay in the conversation
             log.warning("brain asked for handoff on first turn (%r); continuing with the rule brain instead", text[:80])
@@ -174,6 +186,7 @@ class Service:
             log.info("handoff requested by brain for lead %s: %r", lead.id, reply[:120])
         if reply and FORBIDDEN.search(reply):
             self.store.audit(lead.id, "guardrail_blocked", reply[:200], now)
+            self.last_path += ":guardrail_blocked"
             action, reply = Action.HANDOFF, tr(lead.language, "handoff")
         if action == Action.STOP:
             self.compliance.record_opt_out(lead, now, "brain")

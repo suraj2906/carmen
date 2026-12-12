@@ -263,3 +263,49 @@ def test_claude_brain_voice_prompt_and_logged_failure(caplog):
         b.respond(ctx)
     assert "spoken phone call" in seen["system"] and "NOT handoffs" in seen["system"]
     assert any("Claude call or reply parsing failed" in r.message for r in caplog.records)
+
+
+def _claude_continue_brain():
+    """A real ClaudeBrain whose Anthropic client is stubbed to return action 'continue'."""
+    import json as _json
+    from carmen.brain import ClaudeBrain, RuleBrain
+    class Msg:
+        class messages:
+            @staticmethod
+            def create(**kw):
+                block = type("B", (), {"type": "text", "text": _json.dumps(
+                    {"reply": "Lovely. Is it to buy or to rent?", "updates": {}, "action": "continue"})})
+                return type("R", (), {"content": [block]})
+    b = ClaudeBrain.__new__(ClaudeBrain)
+    b.client, b.model, b.fallback = Msg(), "claude-haiku-5-5", RuleBrain()
+    return b
+
+
+def test_real_voice_turn_with_claude_continue_does_not_hand_off(caplog):
+    import logging
+    svc, wa, _ = make()
+    svc.brain = _claude_continue_brain()
+    call = VoiceCall(svc, CALLER); call.start()
+    with caplog.at_level(logging.INFO):
+        t = call.hear("Hello? Am I audible?")
+    assert t.speech == "Lovely. Is it to buy or to rent?" and not t.end_call
+    assert svc.store.latest_lead_by_phone(CALLER).status != Status.HANDOFF
+    assert any("path=brain:ClaudeBrain:continue" in r.message for r in caplog.records)
+
+
+def test_stale_handoff_lead_from_earlier_call(caplog):
+    """Regression for the repeated handoff line: an earlier test call left this phone's lead in 'handoff'."""
+    import logging
+    svc, wa, _ = make()
+    first = VoiceCall(svc, CALLER); first.start(); first.hear("I want to speak to a person")
+    assert svc.store.latest_lead_by_phone(CALLER).status == Status.HANDOFF
+    # same number calls again: honest message, broker told, not a fake 'passing you now' per turn
+    again = VoiceCall(svc, CALLER); g = again.start()
+    assert "already has your enquiry" in g.speech and g.end_call
+    # test mode (fresh=True): a clean lead, normal conversation
+    svc.brain = _claude_continue_brain()
+    fresh = VoiceCall(svc, CALLER, fresh=True); fresh.start()
+    with caplog.at_level(logging.INFO):
+        t = fresh.hear("Hello, can you hear me?")
+    assert "passing you" not in t.speech and not t.end_call
+    assert svc.store.latest_lead_by_phone(CALLER).id != first.lead.id

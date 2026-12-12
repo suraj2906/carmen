@@ -181,10 +181,12 @@ async def entrypoint(ctx: JobContext) -> None:
     participant = await ctx.wait_for_participant()
     attrs = participant.attributes or {}
     caller = attrs.get("sip.phoneNumber", "")            # attribute names per LiveKit SIP docs; verify on first call
+    fresh = False
     if not caller:                                       # browser/playground test: no SIP leg, so use a stand-in number
         caller = os.environ.get("CARMEN_TEST_CALLER", "")
+        fresh = bool(caller) and os.environ.get("CARMEN_TEST_FRESH", "1") != "0"   # each test call starts a new lead
     called = attrs.get("sip.trunkPhoneNumber", "")
-    call = VoiceCall(get_service(), caller, called)
+    call = VoiceCall(get_service(), caller, called, fresh=fresh)
     agent = CarmenAgent(call, ctx)
     session = AgentSession(stt=build_stt(), llm=NullLLM(), vad=ctx.proc.userdata["vad"], tts=build_tts())
     session.on("agent_state_changed", lambda ev: agent.mark_state(ev.new_state))
