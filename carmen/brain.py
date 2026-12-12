@@ -264,6 +264,13 @@ VOICE_RULES = """- On a call, "wait", "hold on", "one minute", "ek minute rukiye
 
 
 class ClaudeBrain:
+    def pick_slot(self, text: str, labels: list[str]) -> int | None:
+        try:
+            return _pick_slot(self.client, self.model, text, labels)
+        except Exception:
+            log.exception("Claude could not interpret the slot answer %r", text[:80])
+            return None
+
     def __init__(self, api_key: str, model: str, fallback: Brain | None = None):
         import anthropic  # optional dependency
         self.client = anthropic.Anthropic(api_key=api_key)
@@ -324,6 +331,18 @@ class ClaudeBrain:
             log.exception("Claude call or reply parsing failed (model=%s); using the rule brain for this turn. Raw reply text: %r", self.model, text[:600])
             self.last_used = "RuleBrain(fallback)"
             return self.fallback.respond(ctx)
+
+
+def _pick_slot(client, model: str, text: str, labels: list[str]) -> int | None:
+    """Ask Claude which offered slot a (noisy, spoken) answer means. Returns 1-based index or None."""
+    opts = "\n".join(f"{i}. {l}" for i, l in enumerate(labels, 1))
+    prompt = ("A caller was offered these viewing slots:\n" + opts + "\nTheir reply, from speech recognition (may be garbled; "
+              "'Z', 'please', 'tree', 'free' can mean three; 'won' one; 'too'/'to' two): " + json.dumps(text) +
+              '\nWhich slot do they mean? Answer ONLY JSON: {"choice": 1, 2, 3 or null if unclear}')
+    resp = client.messages.create(model=model, max_tokens=40, messages=[{"role": "user", "content": prompt}])
+    out = _first_json_object("".join(getattr(b, "text", "") for b in resp.content if getattr(b, "type", "") == "text"))
+    c = out.get("choice")
+    return c if isinstance(c, int) and 1 <= c <= len(labels) else None
 
 
 def _first_json_object(text: str) -> dict[str, Any]:

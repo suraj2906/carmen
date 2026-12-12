@@ -72,3 +72,107 @@ def parse_slot_choice(text: str, slots: list[datetime], tz=DUBAI) -> datetime | 
         if len(hits) == 1:
             return hits[0]
     return None
+
+
+# ---------------------------------------------------------------- voice: speak slots by day and time, match spoken answers
+_WEEKDAYS = {"monday": 0, "mon": 0, "tuesday": 1, "tue": 1, "tues": 1, "wednesday": 2, "wed": 2, "thursday": 3, "thu": 3, "thur": 3, "thurs": 3,
+             "friday": 4, "fri": 4, "saturday": 5, "sat": 5, "sunday": 6, "sun": 6}
+_NUMW = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12}
+_ORD_TOKENS = {1: {"1", "one", "won", "wan", "first", "1st"}, 2: {"2", "two", "too", "to", "tu", "second", "2nd"},
+               3: {"3", "three", "tree", "free", "thee", "third", "3rd", "z", "zee", "zed"}}
+_FILLER = {"the", "option", "options", "slot", "number", "no", "it", "is", "fine", "works", "work", "i", "ill", "i'll", "said", "say", "take", "want",
+           "choose", "go", "with", "that", "this", "me", "for", "would", "like", "prefer", "please", "ok", "okay", "um", "uh", "so", "then", "yes", "yeah", "id", "i'd", "pick", "let's", "lets"}
+
+
+def _day_part(h: int) -> str:
+    return "morning" if h < 12 else "afternoon" if h < 17 else "evening"
+
+
+def speak_slot(dt: datetime, tz, now: datetime | None = None) -> str:
+    """'Saturday at 6 in the evening' (or 'tomorrow at ...'); how a person would say it."""
+    d = dt.astimezone(tz)
+    h12 = d.hour % 12 or 12
+    clock = f"{h12}" if d.minute == 0 else f"{h12}:{d.minute:02d}"
+    day = d.strftime("%A")
+    if now is not None:
+        delta = (d.date() - now.astimezone(tz).date()).days
+        day = "today" if delta == 0 else "tomorrow" if delta == 1 else day if delta < 7 else d.strftime("%A the ") + str(d.day)
+    return f"{day} at {clock} in the {_day_part(d.hour)}"
+
+
+def speak_offer(slots: list[datetime], tz, now: datetime | None = None) -> str:
+    parts = [speak_slot(s, tz, now) for s in slots]
+    joined = parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + ", or " + parts[-1]
+    return f"I can offer you {joined}. Which one works best for you?"
+
+
+def parse_yes_no(text: str) -> bool | None:
+    t = re.sub(r"[^\w\s]", " ", text.lower()).split()
+    if any(w in t for w in ("no", "nope", "nahi", "nahin", "na", "different", "another", "other")):
+        return False
+    if any(w in t for w in ("yes", "yeah", "yep", "ok", "okay", "sure", "fine", "haan", "ha", "theek", "correct", "works", "good")):
+        return True
+    return None
+
+
+def parse_voice_slot_choice(text: str, slots: list[datetime], tz=DUBAI, now: datetime | None = None) -> datetime | None:
+    """Match a spoken answer by day, time, part of day, or option number (digits, words, ordinals, common mishearings)."""
+    t = " ".join(re.sub(r"[^\w\s:']", " ", text.lower()).split())
+    if not t or not slots:
+        return None
+    local = [s.astimezone(tz) for s in slots]
+    toks = t.split()
+
+    # --- day / time / part of day
+    day = next((_WEEKDAYS[w] for w in toks if w in _WEEKDAYS), None)
+    rel = 0 if "today" in toks else 1 if "tomorrow" in toks else None
+    part = next((p for p in ("morning", "afternoon", "evening") if p in toks), None) or ("evening" if "night" in toks else None)
+    ampm = None
+    hour = None
+    m = re.search(r"\b(\d{1,2})(?::([0-5]\d))?\s*(a\.?\s?m|p\.?\s?m)?\b(?!\s*(?:st|nd|rd|th)\b)", t)
+    if m:
+        hour = int(m.group(1)); ampm = "pm" if m.group(3) and m.group(3).startswith("p") else "am" if m.group(3) else None
+        if not 0 <= hour <= 23:
+            hour = None
+    if hour is None:
+        m = re.search(r"\b(?:at\s+)?(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b(?=\s+(?:in the|o'?clock|am|pm|a m|p m)|\s*$)", t)
+        if m and (re.search(r"\bat\s+" + m.group(1), t) or re.search(m.group(1) + r"\s+(?:in the|o'?clock|am|pm|a m|p m)", t)):
+            hour = _NUMW[m.group(1)]
+    cand = list(range(len(local)))
+    narrowed = False
+    if day is not None:
+        cand = [i for i in cand if local[i].weekday() == day]; narrowed = True
+    if rel is not None and now is not None:
+        base = now.astimezone(tz).date()
+        cand = [i for i in cand if (local[i].date() - base).days == rel]; narrowed = True
+    if part:
+        cand = [i for i in cand if _day_part(local[i].hour) == part]; narrowed = True
+    if hour is not None:
+        def hit(i: int) -> bool:
+            h = local[i].hour
+            if ampm == "pm": return h == (hour % 12) + 12 or (hour >= 12 and h == hour)
+            if ampm == "am": return h == hour % 12
+            return h % 12 == hour % 12
+        bare = len(toks) == 1                                      # "3" alone could be option 3 rather than 3 o'clock
+        sub = [i for i in cand if hit(i)]
+        if sub or not bare:
+            cand = sub; narrowed = True
+    if narrowed and len(cand) == 1:
+        return slots[cand[0]]
+    # ambiguous or no match: fall through to option numbers
+
+    # --- option numbers: digits, words, ordinals, mishearings
+    rest = toks[:]
+    if len(rest) > 1 and rest[-1] in ("one", "ones"):
+        rest = rest[:-1]
+    if "last" in rest and len(slots) >= 1:
+        return slots[-1]
+    content = [w for w in rest if w not in _FILLER]
+    pick = None
+    if len(content) == 1:
+        pick = next((n for n, names in _ORD_TOKENS.items() if content[0] in names), None)
+    elif not content and "please" in rest and len(rest) == 1 and len(slots) >= 3:
+        pick = 3                                                   # "please" is a common mishearing of "three"
+    if pick and pick <= len(slots):
+        return slots[pick - 1]
+    return None

@@ -6,7 +6,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from typing import Callable
 
-from .booking import Calendar, fmt_slot, parse_slot_choice
+from .booking import Calendar, fmt_slot, parse_slot_choice, parse_voice_slot_choice, parse_yes_no, speak_offer, speak_slot
 from .brain import Brain, Context, RuleBrain, is_hot, missing_fields, opening_message, set_market, tr
 from .channels import Channel, NullDialer, Outbound, VoiceDialer
 from .compliance import Compliance, is_opt_out
@@ -215,8 +215,11 @@ class Service:
         lead.offered_slots = [s.isoformat() for s in slots]
         lead.status = Status.AWAITING_SLOT
         self.store.save_lead(lead)
-        listing = "\n".join(f"{i}. {fmt_slot(s, tz=self.s.tz)}" for i, s in enumerate(slots, 1))
-        reply = tr(lead.language, "offer", slots=listing)
+        if self._voice and lead.language == "en":                 # spoken: day and time, no "reply 1, 2 or 3"
+            reply = speak_offer(slots, self.s.tz, now)
+        else:
+            listing = "\n".join(f"{i}. {fmt_slot(s, tz=self.s.tz)}" for i, s in enumerate(slots, 1))
+            reply = tr(lead.language, "offer", slots=listing)
         self._send(lead, reply)
         self.crm.push(lead_summary(lead, "lead_qualified", {"hot": is_hot(lead)}))
         return reply
@@ -224,6 +227,8 @@ class Service:
     def _slot_reply(self, lead: Lead, text: str) -> str:
         now = self.clock()
         slots = [datetime.fromisoformat(s) for s in lead.offered_slots]
+        if self._voice:
+            return self._voice_slot_reply(lead, text, slots, now)
         chosen = parse_slot_choice(text, slots, self.s.tz)
         if chosen is None:
             misses = int(lead.qualification.get("_slot_misses", 0)) + 1
@@ -236,10 +241,14 @@ class Service:
             reply = tr(lead.language, "bad_slot")
             self._send(lead, reply)
             return reply
+        return self._book_slot(lead, chosen, now)
+
+    def _book_slot(self, lead: Lead, chosen: datetime, now: datetime) -> str:
         if not self.calendar.book(lead.id, lead.assigned_agent, chosen):
             return self._offer_slots(lead)                         # slot got taken meanwhile
         lead.status = Status.BOOKED
-        lead.qualification.pop("_slot_misses", None)
+        for k in ("_slot_misses", "_slot_confirm"):
+            lead.qualification.pop(k, None)
         self.store.save_lead(lead)
         when = fmt_slot(chosen, tz=self.s.tz)
         reply = tr(lead.language, "booked", when=when, agent=lead.assigned_agent or "our agent")
@@ -247,6 +256,47 @@ class Service:
         self.store.audit(lead.id, "booked", chosen.isoformat(), now)
         self._notify_broker(lead, f"Viewing booked: {lead.name or lead.phone}, {when}. Needs: {lead.qualification}. Listing: {lead.listing_ref or '-'}")
         self.crm.push(lead_summary(lead, "viewing_booked", {"start": chosen.isoformat()}))
+        return reply
+
+    def _voice_slot_reply(self, lead: Lead, text: str, slots: list[datetime], now: datetime) -> str:
+        """Voice: match by day/time/option; never hand off just because the answer was unclear.
+        Order: rules -> Claude reads the answer against the slots -> rephrase -> yes/no on the first slot."""
+        tz, q = self.s.tz, lead.qualification
+        if q.get("_slot_confirm"):                                 # we asked "would <slot> work? yes or no"
+            yn = parse_yes_no(text)
+            if yn is True:
+                self.last_path = "slot_voice:yes_no:yes"
+                return self._book_slot(lead, slots[0], now)
+            if yn is False:
+                q.pop("_slot_confirm", None); q["_slot_misses"] = 0
+                self.last_path = "slot_voice:yes_no:no"
+                return self._offer_slots(lead)
+        chosen, how = parse_voice_slot_choice(text, slots, tz, now), "rules"
+        if chosen is None:
+            pick = getattr(self.brain, "pick_slot", None)
+            if pick:
+                idx = pick(text, [speak_slot(s, tz, now) for s in slots])
+                if idx and 1 <= idx <= len(slots):
+                    chosen, how = slots[idx - 1], "claude"
+        if chosen is not None:
+            self.last_path = f"slot_voice:{how}"
+            return self._book_slot(lead, chosen, now)
+        misses = int(q.get("_slot_misses", 0)) + 1
+        q["_slot_misses"] = misses
+        self.last_path = f"slot_voice:unclear:{misses}"
+        log.info("slot answer not understood (miss %s): %r", misses, text[:80])
+        if misses >= 6:                                            # safety valve so a call cannot loop forever
+            reply = "I'm sorry, I'm having trouble hearing the time. One of our agents will call you to fix it."
+            self._handoff(lead, "slot_unclear_after_retries", reply)
+            return reply
+        if misses >= 2:
+            q["_slot_confirm"] = 1
+            reply = f"No problem. Would {speak_slot(slots[0], tz, now)} work for you? Please say yes or no."
+        else:
+            pair = " or ".join(speak_slot(s, tz, now) for s in slots[:2])
+            reply = f"Sorry, I didn't catch that. Which is better, {pair}?"
+        self.store.save_lead(lead)
+        self._send(lead, reply)
         return reply
 
     # ------------------------------------------------------------------ follow-ups (run every ~5 min)

@@ -64,7 +64,7 @@ def test_call_flow_books_and_confirms_on_whatsapp():
     r = call.hear("around 1.5 crore, in Bandra, moving next month, I will take a mortgage")
     assert svc.store.get_lead(lead.id).qualification["area"] == "Bandra"
     r = call.hear("two bedroom")
-    assert "Option 1:" in r.speech and not r.end_call
+    assert "I can offer you" in r.speech and "Option 1:" not in r.speech and not r.end_call
     assert svc.store.get_lead(lead.id).last_inbound_at is None
     r = call.hear("option two")
     assert r.end_call and "WhatsApp" in r.speech
@@ -377,3 +377,80 @@ def test_stt_defaults_keyterms_and_turn_options(monkeypatch):
     monkeypatch.setenv("CARMEN_ENDPOINT_MIN", "1.2"); monkeypatch.setenv("CARMEN_INTERRUPT_MIN_WORDS", "2")
     th = v.turn_handling()
     assert th["endpointing"]["min_delay"] == 1.2 and th["interruption"]["min_words"] == 2
+
+
+def _slots():
+    from zoneinfo import ZoneInfo
+    tz = ZoneInfo("Asia/Kolkata")
+    return [datetime(2026, 12, 12, 18, 0, tzinfo=tz), datetime(2026, 12, 14, 10, 0, tzinfo=tz), datetime(2026, 12, 15, 15, 0, tzinfo=tz)], tz
+
+
+def test_voice_slot_phrasings():
+    from carmen.booking import parse_voice_slot_choice as p, speak_offer
+    slots, tz = _slots()
+    now = datetime(2026, 12, 12, 9, 0, tzinfo=tz)
+    for said, idx in [("Saturday at 6 in the evening", 0), ("saturday", 0), ("Monday at 10 in the morning", 1), ("Monday morning", 1),
+                      ("Tuesday", 2), ("3 pm", 2), ("three pm", 2), ("at three in the afternoon", 2), ("10 am", 1), ("6", 0), ("the evening one", 0),
+                      ("3,", 2), ("3.", 2), ("3", 2), ("Three", 2), ("the third one", 2), ("third", 2), ("option three please", 2), ("number 3", 2),
+                      ("tree", 2), ("free", 2), ("Z", 2), ("Please", 2), ("Please.", 2), ("the last one", 2), ("last one", 2),
+                      ("one", 0), ("won", 0), ("the first one", 0), ("2", 1), ("two", 1), ("too", 1), ("to", 1), ("the second one", 1), ("option two", 1)]:
+        got = p(said, slots, tz, now)
+        assert got == slots[idx], (said, got)
+    for said in ["", "banana", "what", "Friday", "9 pm", "tomorrow"]:
+        assert p(said, slots, tz, now) is None, said
+    spoken = speak_offer(slots, tz, now)
+    assert "today at 6 in the evening" in spoken and "Monday at 10 in the morning" in spoken and "Tuesday at 3 in the afternoon" in spoken
+    assert "1." not in spoken and "reply" not in spoken.lower()
+
+
+def _voice_at_slots(brain=None):
+    svc, wa, t = make()
+    call = VoiceCall(svc, CALLER); call.start()
+    call.hear("I want to buy a flat")
+    call.hear("around 1.5 crore, in Bandra, moving next month, I will take a mortgage")
+    r = call.hear("two bedroom")
+    assert svc.store.latest_lead_by_phone(CALLER).status == Status.AWAITING_SLOT
+    if brain: svc.brain = brain                                   # swapped in only once the slots are on the table
+    return svc, call, r
+
+
+def test_voice_digits_after_offer_book_not_hand_off():
+    svc, call, _ = _voice_at_slots()
+    r = call.hear("3,")
+    lead = svc.store.latest_lead_by_phone(CALLER)
+    assert lead.status == Status.BOOKED and r.end_call and "passing you" not in r.speech
+
+
+def test_voice_unclear_slot_never_hands_off_then_yes_books():
+    svc, call, _ = _voice_at_slots()
+    r1 = call.hear("banana")
+    assert "Which is better" in r1.speech and not r1.end_call
+    r2 = call.hear("hmm what")
+    assert "yes or no" in r2.speech and not r2.end_call
+    assert svc.store.latest_lead_by_phone(CALLER).status == Status.AWAITING_SLOT
+    r3 = call.hear("yes")
+    assert svc.store.latest_lead_by_phone(CALLER).status == Status.BOOKED and r3.end_call
+
+
+def test_voice_unclear_then_claude_reads_it():
+    class Picker:
+        def respond(self, ctx):
+            from carmen.models import AgentTurn
+            return AgentTurn(reply="ok")
+        def pick_slot(self, text, labels):
+            return 2 if "later" in text else None
+    svc, call, _ = _voice_at_slots(Picker())
+    call.hear("the later one I think")
+    lead = svc.store.latest_lead_by_phone(CALLER)
+    assert lead.status == Status.BOOKED
+    assert datetime.fromisoformat(svc.store.viewings("Owner")[-1]["start"]) == datetime.fromisoformat(lead.offered_slots[1])
+
+
+def test_whatsapp_slot_flow_unchanged():
+    svc, wa, t = make()
+    svc.handle_inbound(CALLER, "I want to buy a flat"); svc.handle_inbound(CALLER, "1.5 crore Bandra, next month, mortgage, two bedroom")
+    lead = svc.store.latest_lead_by_phone(CALLER)
+    assert lead.status == Status.AWAITING_SLOT
+    assert any("1." in o.body for o in wa.sent)                 # numbered list still used on WhatsApp
+    svc.handle_inbound(CALLER, "banana"); svc.handle_inbound(CALLER, "what")
+    assert svc.store.latest_lead_by_phone(CALLER).status == Status.HANDOFF   # two misses still hand off on WhatsApp
