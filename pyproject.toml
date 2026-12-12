@@ -16,5 +16,8 @@ carmen = "carmen.cli:main"
 [tool.setuptools]
 packages = ["carmen"]
 
+[tool.setuptools.package-data]
+carmen = ["web/*"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

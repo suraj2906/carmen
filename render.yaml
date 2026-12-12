@@ -53,6 +53,13 @@ services:
         sync: false
       - key: CARMEN_INTAKE_KEY            # header X-Carmen-Key for /intake/* and read endpoints
         generateValue: true
+      # ---- dashboard login (/app)
+      - key: CARMEN_ADMIN_USER
+        value: owner
+      - key: CARMEN_ADMIN_PASSWORD        # you choose it; enter on Render, never in chat or git
+        sync: false
+      - key: CARMEN_SESSION_SECRET        # signs the login cookie
+        generateValue: true
       # ---- WhatsApp
       - key: WHATSAPP_TOKEN
         sync: false

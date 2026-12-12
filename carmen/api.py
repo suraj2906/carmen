@@ -74,23 +74,13 @@ def build_app(settings: Settings | None = None, service: Service | None = None) 
     def followups() -> dict[str, int]:
         return {"sent": svc.run_followups()}
 
-    @app.get("/leads", dependencies=[Depends(require_key)])
-    def leads() -> list[dict[str, Any]]:
-        return [{"id": l.id, "name": l.name, "phone": l.phone, "source": l.source, "status": l.status.value,
-                 "intent": l.intent.value, "qualification": l.qualification, "agent": l.assigned_agent} for l in svc.store.all_leads()]
-
-    @app.get("/leads/{lead_id}/transcript", dependencies=[Depends(require_key)])
-    def transcript(lead_id: int) -> dict[str, Any]:
-        if not svc.store.get_lead(lead_id):
-            raise HTTPException(404)
-        return {"messages": [{"dir": m.direction, "body": m.body, "ts": m.ts.isoformat()} for m in svc.store.history(lead_id)],
-                "audit": svc.store.audit_log(lead_id)}
-
     @app.get("/report/weekly", dependencies=[Depends(require_key)])
     def report(text: bool = False) -> Any:
         r = weekly_report(svc.store, s, svc.clock())
         return Response(render_report(r, s.agency_name), media_type="text/plain") if text else r
 
+    from . import dashboard
+    dashboard.install(app, svc, s)
     return app
 
 

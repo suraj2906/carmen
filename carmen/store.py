@@ -138,6 +138,9 @@ class Store:
             q += " AND agent=?"; a.append(agent)
         return [dict(r) for r in self.db.execute(q, a)]
 
+    def viewings_all(self) -> list[dict[str, Any]]:
+        return [dict(r) for r in self.db.execute("SELECT * FROM viewings ORDER BY start")]
+
     # ---- audit trail (every automated decision is explainable)
     def audit(self, lead_id: int | None, event: str, detail: str, ts: datetime) -> None:
         self.db.execute("INSERT INTO audit(lead_id,event,detail,ts) VALUES(?,?,?,?)", (lead_id, event, detail, _iso(ts)))
