@@ -309,3 +309,71 @@ def test_stale_handoff_lead_from_earlier_call(caplog):
         t = fresh.hear("Hello, can you hear me?")
     assert "passing you" not in t.speech and not t.end_call
     assert svc.store.latest_lead_by_phone(CALLER).id != first.lead.id
+
+
+def test_voice_optout_is_strict_but_still_catches_explicit_requests():
+    from carmen.compliance import is_opt_out
+    for ok in ["please stop calling me", "don't call me again", "remove me from your list", "मुझे फोन मत करो",
+               "call mat karo", "do not contact me", "stop", "please stop"]:
+        assert is_opt_out(ok, strict=True), ok
+    for not_ok in ["एक minute रुकिए", "wait a minute", "hold on", "stop for a second", "not interested right now", "बंद"]:
+        assert not is_opt_out(not_ok, strict=True), not_ok
+    assert is_opt_out("stop") and is_opt_out("not interested")            # WhatsApp keeps the broad list
+
+
+def test_voice_wait_a_minute_does_not_opt_out():
+    svc, wa, _ = make()
+    call = VoiceCall(svc, CALLER); call.start()
+    call.hear("एक minute रुकिए")
+    assert svc.store.latest_lead_by_phone(CALLER).status != Status.OPTED_OUT
+
+
+def test_first_json_object_and_tool_use_reply():
+    import json as _json
+    from carmen.brain import ClaudeBrain, RuleBrain, Context, _first_json_object
+    from carmen.models import Lead
+    assert _first_json_object('ok {"reply": "hi", "action": "continue"}\n{"extra": 1} note')["reply"] == "hi"
+    class Tool:
+        class messages:
+            @staticmethod
+            def create(**kw):
+                assert kw["tool_choice"]["name"] == "respond"
+                blk = type("B", (), {"type": "tool_use", "input": {"reply": "Which area?", "action": "continue", "updates": {"bedrooms": "2"}}})
+                return type("R", (), {"content": [blk]})
+    b = ClaudeBrain.__new__(ClaudeBrain); b.client, b.model, b.fallback = Tool(), "m", RuleBrain()
+    t = b.respond(Context(Lead(id=1, phone="+911"), [], "two bedroom", "A", "Carmen", "voice"))
+    assert t.reply == "Which area?" and t.updates == {"bedrooms": "2"} and b.last_used == "ClaudeBrain"
+
+
+def test_bad_json_falls_back_and_is_labelled_and_raw_text_logged(caplog):
+    import logging
+    from carmen.brain import ClaudeBrain, RuleBrain, Context
+    from carmen.models import Lead
+    class Junk:
+        class messages:
+            @staticmethod
+            def create(**kw):
+                if "tools" in kw: raise RuntimeError("no tools")
+                return type("R", (), {"content": [type("B", (), {"type": "text", "text": 'sure {"reply": "x" "action"}'})]})
+    b = ClaudeBrain.__new__(ClaudeBrain); b.client, b.model, b.fallback = Junk(), "m", RuleBrain()
+    with caplog.at_level(logging.WARNING):
+        b.respond(Context(Lead(id=1, phone="+911"), [], "hello there", "A", "Carmen", "voice"))
+    assert b.last_used == "RuleBrain(fallback)"
+    assert any("Raw reply text" in r.getMessage() and "sure" in r.getMessage() for r in caplog.records)
+
+
+def test_stt_defaults_keyterms_and_turn_options(monkeypatch):
+    _livekit_env(monkeypatch)
+    from carmen import voice_agent as v
+    stt = v.build_stt()
+    kt = stt._opts.extra_kwargs["keyterm"]
+    assert "buy" in kt and "bedroom" in kt and stt._opts.extra_kwargs["numerals"] is True
+    monkeypatch.setenv("CARMEN_STT_KEYTERMS", ""); monkeypatch.setenv("CARMEN_STT_LANG", "en")
+    monkeypatch.setenv("CARMEN_STT_LANG_HINT", "en,hi")
+    s2 = v.build_stt()
+    assert "keyterm" not in s2._opts.extra_kwargs and s2._opts.extra_kwargs["language_hint"] == ["en", "hi"]
+    th = v.turn_handling()
+    assert th["endpointing"]["min_delay"] == 0.9 and th["endpointing"]["max_delay"] == 4.0
+    monkeypatch.setenv("CARMEN_ENDPOINT_MIN", "1.2"); monkeypatch.setenv("CARMEN_INTERRUPT_MIN_WORDS", "2")
+    th = v.turn_handling()
+    assert th["endpointing"]["min_delay"] == 1.2 and th["interruption"]["min_words"] == 2

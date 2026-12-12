@@ -138,7 +138,7 @@ class Service:
             self.last_path = "media_notice"
             self._send(lead, reply)
             return reply
-        if is_opt_out(text):
+        if is_opt_out(text, strict=(channel == "voice")):
             self.last_path = "optout_keyword"
             self.compliance.record_opt_out(lead, now, "keyword")
             reply = tr(lead.language, "optout")
@@ -167,8 +167,8 @@ class Service:
             self.last_path = "slot_reply"
             return self._slot_reply(lead, text)
 
-        self.last_path = f"brain:{type(self.brain).__name__}"
         turn = self.brain.respond(Context(lead, self.store.history(lead.id), text, self.s.agency_name, self.s.persona, channel))
+        self.last_path = f"brain:{getattr(self.brain, 'last_used', type(self.brain).__name__)}"
         if turn.intent and lead.intent == Intent.UNKNOWN:
             lead.intent = turn.intent
         if turn.language:

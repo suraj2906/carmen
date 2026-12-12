@@ -25,8 +25,22 @@ OPT_OUT_PATTERNS = [
 _OPT = re.compile("|".join(OPT_OUT_PATTERNS), re.I)
 
 
-def is_opt_out(text: str) -> bool:
-    return bool(_OPT.search(text or ""))
+# Voice: speech recognition is noisy and spoken "stop"/"wait" are common mid-conversation, so only an
+# explicit request not to be contacted counts as a hard opt-out. Anything vaguer is left to the Claude
+# brain, whose prompt returns action "stop" for a clear request.
+VOICE_OPT_OUT_PATTERNS = [
+    r"\bstop (calling|contacting|messaging|texting|ringing)\b", r"\bunsubscribe\b", r"\bopt[\s-]?out\b",
+    r"\b(do not|don'?t|dont) (contact|message|text|call|ring)( me| us)?\b", r"\bremove (me|my number)\b", r"\bleave me alone\b",
+    r"\bput me on (the )?(do not call|dnc)\b", r"^\W*(please\s+)?stop(\s+(it|now|this))?\W*$",     # the bare word, said alone
+    r"लाइन से हटा", r"(कॉल|फोन|फ़ोन|मैसेज|संपर्क)\s*(मत|ना|नहीं)\s*(करो|करें|कीजिए|कीजिये)", r"\b(call|phone|message|contact)\s+(mat|na|nahi|nahin)\s+(karo|karna|kijiye|kijiy[ea]|karein)\b",
+    r"لا تتصل", r"لا ترسل", r"\bне звоните\b", r"не беспокойте",
+]
+_VOICE_OPT = re.compile("|".join(VOICE_OPT_OUT_PATTERNS), re.I)
+
+
+def is_opt_out(text: str, strict: bool = False) -> bool:
+    """strict=True is for voice transcripts (explicit requests only)."""
+    return bool((_VOICE_OPT if strict else _OPT).search(text or ""))
 
 
 @dataclass(frozen=True)

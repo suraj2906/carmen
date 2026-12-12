@@ -83,6 +83,17 @@ def default_keyterms(agency: str = "") -> list[str]:
     return list(dict.fromkeys(terms))[:50]
 
 
+def voice_keyterms(agency: str = "") -> list[str]:
+    """Domain words a property-call STT should favour: intent words, numbers, currencies, area names."""
+    from .brain import AREAS
+    words = ["buy", "rent", "bedroom", "studio", "budget", "villa", "apartment", "viewing", "AED", "BHK", "crore", "lakh",
+             "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"]
+    terms = words + [a.upper() if len(a) <= 3 else a.title() for a in AREAS]
+    if agency:
+        terms.insert(0, agency)
+    return list(dict.fromkeys(terms))[:50]
+
+
 def build_stt():
     """CARMEN_STT=inference (default) | sarvam | deepgram.
 
@@ -94,11 +105,21 @@ def build_stt():
     provider = os.environ.get("CARMEN_STT", "inference").lower()
     env = os.environ.get
     if provider == "inference":
-        kw = {}
-        raw = env("CARMEN_STT_KEYTERMS")                         # opt-in: not confirmed for every Inference model
-        if raw:
-            kw["extra_kwargs"] = {"keyterm": [t.strip() for t in raw.split(",") if t.strip()]}
-        return inference.STT(env("CARMEN_STT_MODEL", "deepgram/nova-3"), language=env("CARMEN_STT_LANG", "multi"), **kw)
+        model = env("CARMEN_STT_MODEL", "deepgram/nova-3")
+        extra: dict = {}
+        raw = env("CARMEN_STT_KEYTERMS")                         # unset = domain defaults (Deepgram nova-3 only); "" = off
+        if raw is None and model.startswith("deepgram/nova-3"):
+            terms = voice_keyterms(env("CARMEN_AGENCY_NAME", ""))
+        else:
+            terms = [t.strip() for t in (raw or "").split(",") if t.strip()]
+        if terms:
+            extra["keyterm"] = terms
+        if model.startswith("deepgram/") and env("CARMEN_STT_NUMERALS", "1") != "0":
+            extra["numerals"] = True                              # "ten" -> 10
+        if env("CARMEN_STT_LANG_HINT"):                          # nova-3 multi only: bias toward e.g. "en,hi" without restricting
+            extra["language_hint"] = [t.strip() for t in env("CARMEN_STT_LANG_HINT").split(",") if t.strip()]
+        kw = {"extra_kwargs": extra} if extra else {}
+        return inference.STT(model, language=env("CARMEN_STT_LANG", "multi"), **kw)
     if provider == "sarvam":
         model = env("CARMEN_STT_MODEL", "saaras:v4")
         # "unknown" = auto-detect (Hindi / English / Hinglish); or a fixed code such as hi-IN, en-IN.
@@ -133,6 +154,25 @@ def build_tts():
         kw = {"voice": voice} if voice else {}
         return cartesia.TTS(model=env("CARMEN_TTS_MODEL", "sonic-3"), language=lang, **kw)
     raise ValueError(f"CARMEN_TTS must be 'inference', 'cartesia' or 'elevenlabs', got {provider!r}")
+
+
+def turn_handling() -> dict:
+    """Turn-taking knobs. CARMEN_ENDPOINT_MIN / _MAX: seconds of silence before the caller's turn is closed
+    (LiveKit's own default is 0.5 / 3.0; 0.3 was cutting people off). CARMEN_TURN_DETECTOR=multilingual
+    adds LiveKit's semantic end-of-turn model (needs the turn-detector plugin and its model files)."""
+    env = os.environ.get
+    th: dict = {"endpointing": {"mode": "fixed", "min_delay": float(env("CARMEN_ENDPOINT_MIN", "0.9")),
+                                "max_delay": float(env("CARMEN_ENDPOINT_MAX", "4.0"))}}
+    if env("CARMEN_INTERRUPT_MIN_WORDS"):
+        th["interruption"] = {"min_words": int(env("CARMEN_INTERRUPT_MIN_WORDS", "0"))}
+    if env("CARMEN_TURN_DETECTOR", "vad").lower() == "multilingual":
+        try:
+            from livekit.plugins.turn_detector.multilingual import MultilingualModel
+            th["turn_detection"] = MultilingualModel()
+        except Exception as e:                                    # plugin or model files missing: keep going on VAD/STT
+            log.warning("CARMEN_TURN_DETECTOR=multilingual unavailable (%s: %s); using the default turn detection. "
+                        "Install livekit-plugins-turn-detector and run `python -m carmen.voice_agent download-files`", type(e).__name__, e)
+    return th
 
 
 def last_user_text(chat_ctx: llm.ChatContext) -> str:
@@ -188,7 +228,7 @@ async def entrypoint(ctx: JobContext) -> None:
     called = attrs.get("sip.trunkPhoneNumber", "")
     call = VoiceCall(get_service(), caller, called, fresh=fresh)
     agent = CarmenAgent(call, ctx)
-    session = AgentSession(stt=build_stt(), llm=NullLLM(), vad=ctx.proc.userdata["vad"], tts=build_tts())
+    session = AgentSession(stt=build_stt(), llm=NullLLM(), vad=ctx.proc.userdata["vad"], tts=build_tts(), turn_handling=turn_handling())
     session.on("agent_state_changed", lambda ev: agent.mark_state(ev.new_state))
 
     async def _on_shutdown() -> None:

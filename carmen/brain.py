@@ -244,7 +244,23 @@ Return ONLY JSON: {{"reply": str, "updates": {{"budget_aed": int?, "bedrooms": s
 Known so far: {known}. Listing: {listing}. Intent: {intent}."""
 
 
-VOICE_RULES = """- This is a spoken phone call. Reply in one or two short spoken sentences, plain words, no lists, no emoji, no markdown. Say numbers the way people say them. Ask only one question at a time. The caller's words come from speech recognition and may contain small errors: infer what they meant."""
+REPLY_TOOL = {
+    "name": "respond",
+    "description": "Send the reply to the customer and record what you learned.",
+    "input_schema": {"type": "object", "properties": {
+        "reply": {"type": "string"},
+        "updates": {"type": "object", "properties": {
+            "budget_aed": {"type": "integer"}, "bedrooms": {"type": "string"}, "area": {"type": "string"},
+            "timeline": {"type": "string", "enum": ["immediate", "1-3 months", "later"]},
+            "financing": {"type": "string", "enum": ["cash", "mortgage"]}}},
+        "action": {"type": "string", "enum": ["continue", "offer_slots", "handoff", "stop"]},
+        "intent": {"type": "string", "enum": ["buy", "rent"]},
+        "language": {"type": "string", "enum": ["en", "ar", "hi", "ur", "ru"]}},
+        "required": ["reply", "action"]},
+}
+
+VOICE_RULES = """- On a call, "wait", "hold on", "one minute", "ek minute rukiye" mean the caller wants a moment: say "Of course, take your time" and continue. They are NOT a request to stop. Use action "stop" only if they clearly say they don't want to be contacted again.
+- This is a spoken phone call. Reply in one or two short spoken sentences, plain words, no lists, no emoji, no markdown. Say numbers the way people say them. Ask only one question at a time. The caller's words come from speech recognition and may contain small errors: infer what they meant."""
 
 
 class ClaudeBrain:
@@ -277,10 +293,24 @@ class ClaudeBrain:
                 msgs.append({"role": "user", "content": ctx.inbound})
         if msgs[0]["role"] != "user":
             msgs.insert(0, {"role": "user", "content": "(enquiry received)"})
+        self.last_used = "ClaudeBrain"
+        text = ""
         try:
-            resp = self.client.messages.create(model=self.model, max_tokens=500, system=system, messages=msgs)
-            text = "".join(b.text for b in resp.content if getattr(b, "type", "") == "text")
-            data = json.loads(text[text.index("{"): text.rindex("}") + 1])
+            data = None
+            try:
+                resp = self.client.messages.create(model=self.model, max_tokens=500, system=system, messages=msgs,
+                                                   tools=[REPLY_TOOL], tool_choice={"type": "tool", "name": REPLY_TOOL["name"]})
+                for blk in resp.content:
+                    if getattr(blk, "type", "") == "tool_use":
+                        data = dict(blk.input)
+                        break
+                text = "".join(getattr(b, "text", "") for b in resp.content if getattr(b, "type", "") == "text")
+            except Exception as e:                                  # tool use refused: retry once as plain JSON text
+                log.warning("structured reply failed (%s: %s); retrying as plain JSON", type(e).__name__, e)
+                resp = self.client.messages.create(model=self.model, max_tokens=500, system=system, messages=msgs)
+                text = "".join(getattr(b, "text", "") for b in resp.content if getattr(b, "type", "") == "text")
+            if data is None:
+                data = _first_json_object(text)
             if data.get("action", "continue") != "continue":
                 log.info("claude action=%s intent=%s for %r", data.get("action"), data.get("intent"), ctx.inbound[:80])
             return AgentTurn(
@@ -291,8 +321,18 @@ class ClaudeBrain:
                 language=data.get("language") if data.get("language") in ("en", "ar", "hi", "ur", "ru") else None,
             )
         except Exception:
-            log.exception("Claude call or reply parsing failed (model=%s); using the rule brain for this turn", self.model)
+            log.exception("Claude call or reply parsing failed (model=%s); using the rule brain for this turn. Raw reply text: %r", self.model, text[:600])
+            self.last_used = "RuleBrain(fallback)"
             return self.fallback.respond(ctx)
+
+
+def _first_json_object(text: str) -> dict[str, Any]:
+    """The first JSON object in the text, ignoring anything after it (the model sometimes adds notes)."""
+    start = text.index("{")
+    obj, _ = json.JSONDecoder().raw_decode(text[start:])
+    if not isinstance(obj, dict):
+        raise ValueError("model reply is not a JSON object")
+    return obj
 
 
 def _clean_updates(u: dict[str, Any], intent: Intent) -> dict[str, Any]:
