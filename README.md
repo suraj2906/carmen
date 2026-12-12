@@ -2,7 +2,7 @@
 
 Answers and follows up on buyer and tenant enquiries in place of a junior telesales agent: replies on WhatsApp in under a minute, qualifies, books viewings with the broker, nudges non-responders, writes back to the CRM, and hands off to a human when it should.
 
-Reference products studied: Fastyr (fastyr.ai), Neyox.ai, CallSphere. See `docs/01-teardown.md`.
+Products studied: Fastyr (a pattern reference, not a competitor), Neyox.ai and CallSphere. See `docs/01-teardown.md`; sourced evidence in `docs/TEARDOWN_EVIDENCE.md`.
 
 ## Try it (no keys needed)
 ```bash

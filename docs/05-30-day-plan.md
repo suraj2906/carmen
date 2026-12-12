@@ -5,7 +5,8 @@ Assumes Suraj builds alongside a day job and Devang opens doors. Dates are relat
 ## Week 1: validate and unblock
 - [ ] Devang intros to 5 agency owners; run 20-minute calls about portal lead handling today (who replies, how fast, after hours).
 - [ ] Collect 20 real sample portal enquiry emails from one agency; adapt `intake.py` to the real layouts and add them as test fixtures.
-- [ ] Book demos with Neyox; sign up for CallSphere's cheapest tier; record what each does on a test enquiry (fills section 4 of `01-teardown.md`).
+- [ ] Get Property Finder Enterprise API credentials (needs the agency's Decision Maker) and capture a real `lead.new` webhook payload; ask Bayut for API docs. Build `/intake/propertyfinder` from the real payload.
+- [ ] Check whether Neyox is still operating and test a CallSphere $19 trial (7 days) with a fake Dubai enquiry; note reply time, language, and whether either discloses it is an AI. Fill the "Still unknown" list in `01-teardown.md`.
 - [ ] Meta Business verification, WhatsApp number, submit templates `lead_first_touch` and `lead_nudge`.
 - [ ] Ask a UAE lawyer the five questions in `03-compliance.md`.
 - [ ] Decide legal entity and who sells in Dubai.

@@ -55,6 +55,13 @@ cron every 5 min --> /jobs/followups
 ## Voice (not built, by design)
 `VoiceDialer` is an interface with a `NullDialer`. When counsel confirms the position on calling people who just submitted an enquiry, add a Retell / Vapi / LiveKit adapter that (1) calls only after `check_voice` allows it, (2) uses a number registered to the agency's licence, (3) writes every attempt to `touches`. Arabic speech candidates from the research doc: Maqsam, CNTXT Munsit.
 
+## Backlog from the competitor evidence
+- Ask whether the buyer is in Dubai or abroad (Neyox asks it) and store it.
+- Hot / warm / cold label in broker alerts (CallSphere has it).
+- Property Finder `lead.new` webhook intake once real payloads are captured.
+- Per-agency "working agreement" file (what the bot may and may not do), the one idea worth borrowing from Fastyr.
+- Voice adapter requirements from Res. 56: recording notice at call start (4(7)), identify company and purpose (4(11)), ask whether to continue (5(7)), local registered number (4(3)).
+
 ## Out of scope for v0.1
 Dashboard UI, multi-tenant billing, listing search / matching, portal API polling, call recordings, payments. Each is a v0.2 candidate once a pilot agency asks for it.
 

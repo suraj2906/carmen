@@ -10,6 +10,25 @@
 | PDPL limits transfers abroad; no general localisation rule | DLA Piper | Documented in deploy notes; confirm with counsel |
 | Health data must stay in the UAE | DLA Piper | Not applicable to property leads; do not collect health information |
 
+## Official text of Cabinet Resolution 56 of 2024 (from the evidence file, section 6)
+
+| Article | Requirement | Carmen status |
+|---|---|---|
+| 1 | Unwanted marketing calls "do not include Marketing Phone Calls made at the request of the Consumer" | Basis for treating a portal enquiry differently; **counsel must confirm** |
+| 4(1) | Prior approval from the competent authority to do phone marketing | Not obtained; voice off |
+| 4(3), 4(13) | Local numbers from UAE-licensed carriers; no unregistered numbers | Needed before any voice adapter |
+| 4(5) | No calls to numbers on the DNC registry | `check_voice` blocks numbers in our own DNC list; **registry lookup not integrated** |
+| 4(6) | Keep a record of all marketing calls | `touches` and `audit` tables |
+| 4(7) | Record calls and tell the consumer when the call begins | **Not built**; required for any voice adapter |
+| 4(11) | Identify the company and purpose at the start | Required in voice script |
+| 5(3) | Calls only 9:00 to 18:00 | Enforced |
+| 5(5) | Unanswered calls: max once a day, twice a week | Enforced |
+| 5(6) | Automated systems may be used | Permits AI calling in principle |
+| 5(7) | Ask the consumer whether to continue before marketing | Required in voice script |
+| Res. 57 | DNC violation fines AED 50,000, then 75,000, then 150,000 | Why voice stays off |
+
+The resolution has no existing-customer exemption. Our reading, not legal advice: responding to an enquiry the person submitted is plausibly "at the request of the Consumer", but the text does not exempt such calls from the licence, local-number, recording-notice, hours and identification duties. WhatsApp messaging is not called "Phone Calls" in the definition; confirm whether messaging is covered by a separate rule.
+
 ## Open legal questions (blockers for voice)
 
 1. Is calling a person who **just submitted an enquiry on a portal asking to be contacted** outside "telemarketing"? The research doc says it may be treated differently but needs a lawyer. Until answered, `CARMEN_VOICE_ENABLED=false`.
@@ -21,7 +40,8 @@
 ## WhatsApp platform rules (Meta, not UAE law)
 - Business-initiated first messages need an approved **template**; free-form replies are allowed within 24h of the customer's last message. Carmen picks `template` vs `free_form` automatically (`check_whatsapp`).
 - Submit templates `lead_first_touch` (params: name, agency, reference) and `lead_nudge` (param: name) for approval in week 1; approval takes time.
-- Check Meta's current conversation pricing before quoting margins.
+- Meta bills **per delivered message** (not per conversation). UAE list rates effective 2026-10-01: Marketing AED 0.2115, Utility AED 0.0576, Service AED 0.0576 (first 1,000 service messages per number per month free; Utility inside an open window is charged from 2026-10-01). The category Meta assigns to our two templates is its decision: budget for Marketing on both until approved otherwise. Source: evidence file section 7; re-check before quoting.
+- A brokerage lead bot is a business using AI, not an "AI Provider" under Meta's policy as we read it; confirm with Meta or a BSP.
 
 ## Built-in safeguards
 - **Opt-out is global and permanent**: keywords in English, Arabic, Hindi and Russian; adds the number to `dnc`; blocks future enquiries from the same number.
