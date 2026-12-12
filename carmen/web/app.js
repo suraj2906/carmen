@@ -40,7 +40,7 @@ const fmtDT = iso => iso ? `${fmtD(iso)}, ${fmtT(iso)}` : '';
 const ago = iso => { if (!iso) return ''; const m = (Date.now() - new Date(iso)) / 60000;
   return m < 1 ? 'just now' : m < 60 ? `${Math.round(m)} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : fmtD(iso); };
 const pill = s => `<span class="pill ${esc(s)}">${esc(STAT[s] || s)}</span>`;
-const COLORS = ['#0a8a90', '#6a4fd1', '#2f62d6', '#a15c07', '#1b8758', '#b5348a', '#475467'];
+const COLORS = ['#2f5bea', '#6a4fd1', '#0e7490', '#a15c07', '#1b8758', '#b5348a', '#475467'];
 const label = l => l.name || fmtPhone(l.phone);
 const fmtPhone = p => { const d = (p || '').replace(/\D/g, ''); return /^(91|971)?0{6,}$/.test(d) ? 'Unknown caller' : p || 'Unknown'; };
 const avatar = (l, c = '') => { const n = label(l), h = [...n].reduce((a, ch) => a + ch.charCodeAt(0), 0);
@@ -67,7 +67,7 @@ function polish() {
 // ---------- login
 function loginView() {
   $('#root').innerHTML = `<div class="login"><div class="l-art"><div class="brand"><i></i>Carmen</div>
-  <div><h2>Every enquiry answered. Every broker briefed.</h2><p>Carmen replies on WhatsApp and phone, qualifies the lead, books the viewing and tells you who needs a person.</p></div><span class="sub" style="color:var(--deep-ink)">AI lead responder for property brokers</span></div>
+  <div><h2>Every enquiry answered. Every broker briefed.</h2><p>Carmen replies on WhatsApp and phone, qualifies the lead, books the viewing and tells you who needs a person.</p></div><span class="sub">AI lead responder for property brokers</span></div>
   <div class="l-form"><form id="lf"><h1>Sign in</h1><p class="sub">See who Carmen is talking to right now.</p>
   <label for="lu">Username</label><input id="lu" name="u" autocomplete="username" spellcheck="false" autocapitalize="none" required>
   <label for="lp">Password</label><input id="lp" name="p" type="password" autocomplete="current-password" required>
@@ -95,7 +95,7 @@ function shell(route, html) {
 }
 
 // ---------- dashboard
-const BAR = {cash: ['Cash', '#0a8a90'], mortgage: ['Mortgage', '#08343b'], renter: ['Renters', '#f2a30c'], unknown: ['Not asked yet', '#cdd7df']};
+const BAR = {cash: ['Cash', '#2f5bea'], mortgage: ['Mortgage', '#14181f'], renter: ['Renters', '#f2a30c'], unknown: ['Not asked yet', '#d9d9d3']};
 async function dashboard() {
   shell('dashboard');
   const d = await api('/stats?range=' + state.range);
