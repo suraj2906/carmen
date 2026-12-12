@@ -1,0 +1,33 @@
+# Carmen: AI lead responder for Dubai property agencies
+
+Answers and follows up on buyer and tenant enquiries in place of a junior telesales agent: replies on WhatsApp in under a minute, qualifies, books viewings with the broker, nudges non-responders, writes back to the CRM, and hands off to a human when it should.
+
+Reference products studied: Fastyr (fastyr.ai), Neyox.ai, CallSphere. See `docs/01-teardown.md`.
+
+## Try it (no keys needed)
+```bash
+python3 -m venv .venv && . .venv/bin/activate
+pip install -e ".[dev,llm]"
+python -m carmen.cli demo      # portal email -> WhatsApp chat -> viewing booked
+python -m pytest -q            # 36 tests
+```
+
+## Run the service
+```bash
+cp .env.example .env           # fill in; leave tokens empty for dry run
+set -a; . ./.env; set +a
+uvicorn carmen.api:app --port 8000
+```
+| Endpoint | Purpose |
+|---|---|
+| `POST /intake/email` | `{subject, body, sender}` from forwarded portal lead emails (header `X-Carmen-Key`) |
+| `POST /intake/form` | website form / CRM JSON |
+| `GET/POST /webhooks/whatsapp` | Meta verification and inbound messages (HMAC-checked) |
+| `POST /jobs/followups` | call every ~5 minutes from cron |
+| `GET /leads`, `/leads/{id}/transcript`, `/report/weekly?text=true` | broker and owner views |
+
+## Layout
+`carmen/` code (intake, brain, compliance, booking, followup, channels, crm, service, api) · `tests/` · `docs/` teardown, spec, compliance, GTM, 30-day plan.
+
+## Status
+Working, tested MVP of the loop. **Not built:** voice calling (deliberately off pending legal review), dashboard UI, multi-tenant billing, real portal email formats (verify in week 1). Nothing here is legal advice.
