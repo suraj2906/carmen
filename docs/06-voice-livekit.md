@@ -6,7 +6,7 @@ Built: `carmen/voice_core.py` (call logic, fully tested offline) and `carmen/voi
 
 ```
 caller -> carrier number -> SIP trunk -> LiveKit room
-   -> VAD (Silero) -> STT (Deepgram) -> CarmenAgent.llm_node -> VoiceCall.hear
+   -> VAD (Silero) -> STT (Sarvam | Deepgram) -> CarmenAgent.llm_node -> VoiceCall.hear
    -> Service (rules or Claude, compliance, booking, audit) -> TTS (Cartesia | ElevenLabs) -> caller
 ```
 
@@ -42,7 +42,7 @@ Prerequisites you must do yourself (accounts, ID, payment):
 
 1. **LiveKit Cloud project** (or a self-hosted server) and its URL, API key and secret.
 2. **An Indian phone number that can send calls to LiveKit over SIP.** Pick a provider that offers SIP trunking and Indian numbers and complete its business KYC (this can take days). Confirm with the provider that SIP trunking to LiveKit is supported.
-3. **API keys** for Deepgram (STT) and Cartesia or ElevenLabs (TTS). Optionally Anthropic.
+3. **API keys**: Sarvam (STT), Cartesia (TTS; ElevenLabs optional) and Anthropic. Deepgram only if you switch STT for Dubai.
 4. **WhatsApp Business**: for the agent alerts and the booking confirmation. Meta's test number can message up to 5 verified phones, which covers you and your mother. Create the templates `lead_first_touch`, `lead_nudge`, `viewing_confirmation`.
 5. **A small host** with HTTPS (the WhatsApp webhook needs it) running two processes from the same image: `carmen api` and `carmen voice`, sharing a `/data` volume. Put keys in the host's secret store, never in git or chat.
 
@@ -71,6 +71,23 @@ Inbound SIP, in LiveKit (check field names against LiveKit's current SIP docs; t
 
 The worker reads the caller's number from the SIP participant attribute `sip.phoneNumber` and the dialled number from `sip.trunkPhoneNumber`. If those names differ in your LiveKit version, the lead will be created with no phone and the call ends as an anonymous caller: that is the signal to fix the attribute name in `voice_agent.entrypoint`.
 
+## Speech-to-text: Sarvam by default
+
+`CARMEN_STT=sarvam` (default) uses Sarvam `saaras:v4` through LiveKit's Sarvam plugin. `CARMEN_STT=deepgram` switches back to Deepgram Nova-3, which is what Dubai needs, because **Sarvam's language list is Indian languages only and has no Arabic**.
+
+| Setting | Default | Notes |
+|---|---|---|
+| `CARMEN_STT_LANG` | `unknown` | Auto-detect for Hindi, English and Hinglish. Try fixed `hi-IN` or `en-IN` if detection flips mid-call |
+| `CARMEN_STT_MODE` | `transcribe` | Other Sarvam modes exist; try them if Hinglish text comes out badly |
+| `CARMEN_STT_KEYTERMS` | Mumbai and Dubai area names, agency name, "BHK", "lakh", "crore", "RERA" (max 50) | Biases recognition toward words the buyer will say. `saaras:v4` only |
+| `SARVAM_API_KEY` | none | Enter on the host, not in chat |
+
+Things this changes downstream, which the next round of work has to cover:
+
+- **Hindi arrives as text in Devanagari or romanised form, depending on mode.** The rule brain only understands English, so a Hindi caller gets English replies from the fallback. For Hindi and Hinglish the Claude brain must be on (`ANTHROPIC_API_KEY`; the plan uses `CARMEN_MODEL=claude-haiku-5-5`). Its prompt is still the short WhatsApp one; the plan's spoken-style voice prompt is not written yet.
+- **TTS language must follow the caller.** `CARMEN_TTS_LANG=hi` with a Cartesia Hindi voice (set `CARMEN_TTS_VOICE` to the voice id you pick) for the Mumbai test. It is set once per call, not per turn.
+- **Turn detector, adaptive interruptions, Krisp and the background sound from the plan are not wired yet.** The worker uses Silero VAD and LiveKit's defaults.
+
 ## Test script (you or your mother as the buyer)
 
 1. Tell the caller the call is recorded and it is an AI assistant. Call the Mumbai number.
@@ -84,7 +101,7 @@ Record per call: time to first word, number of misheard turns, whether the voice
 
 ## Known limits and next steps
 
-- Arabic and Hindi on voice depend on the STT and TTS vendors' language support: verify before promising it. The research doc lists Maqsam and CNTXT Munsit as Arabic speech options.
+- Arabic needs a different STT (Sarvam has none): Deepgram if it supports it (the plan says to confirm), or the research doc's Maqsam / CNTXT Munsit. Hindi and Hinglish depend on the Claude brain being on (see above).
 - The rule brain understands digits, "k/m/lakh/crore" and Dubai and Mumbai area names, and takes short free-text answers for the area. Spoken number words ("one point five crore") need the Claude brain.
 - Handoff ends the call with "an agent will contact you". Live call transfer to the broker is not built.
 - Outbound calls: needs the legal answers in `docs/03-compliance.md` first.

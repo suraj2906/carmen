@@ -1,6 +1,6 @@
 """LiveKit voice worker for Carmen (inbound calls via SIP).
 
-Pipeline:  caller -> SIP trunk -> LiveKit room -> VAD -> STT (Deepgram)
+Pipeline:  caller -> SIP trunk -> LiveKit room -> VAD -> STT (Sarvam by default; Deepgram selectable)
            -> CarmenAgent.llm_node -> VoiceCall.hear -> Service (rules + Claude, compliance, booking)
            -> TTS (Cartesia or ElevenLabs) -> caller
 
@@ -18,7 +18,7 @@ import os
 
 from livekit import agents
 from livekit.agents import Agent, AgentSession, JobContext, WorkerOptions, cli, llm
-from livekit.plugins import cartesia, deepgram, elevenlabs, silero
+from livekit.plugins import cartesia, deepgram, elevenlabs, sarvam, silero
 
 from .brain import make_brain
 from .channels import WhatsAppClient
@@ -43,10 +43,34 @@ def get_service() -> Service:
     return _service
 
 
-def build_stt() -> deepgram.STT:
-    # en-IN suits a Mumbai test. Use "multi" for English/Hindi code-switching; verify per-language support.
-    return deepgram.STT(model=os.environ.get("CARMEN_STT_MODEL", "nova-3"),
-                        language=os.environ.get("CARMEN_STT_LANG", "en-IN"), smart_format=True, numerals=True)
+def default_keyterms(agency: str = "") -> list[str]:
+    """Words Sarvam saaras:v4 should favour (max 50, 64 chars each): Mumbai first, then Dubai areas."""
+    from .brain import AREAS
+    terms = [a.title() for a in AREAS] + ["BHK", "lakh", "crore", "RERA"]
+    if agency:
+        terms.insert(0, agency)
+    return list(dict.fromkeys(terms))[:50]
+
+
+def build_stt():
+    """CARMEN_STT=sarvam (default, Indian languages incl. Hinglish) or deepgram (e.g. Dubai/Arabic: check support).
+
+    Sarvam has no Arabic. For Dubai use deepgram or another Arabic-capable provider.
+    """
+    provider = os.environ.get("CARMEN_STT", "sarvam").lower()
+    if provider == "sarvam":
+        model = os.environ.get("CARMEN_STT_MODEL", "saaras:v4")
+        # "unknown" = auto-detect (Hindi / English / Hinglish); or a fixed code such as hi-IN, en-IN.
+        kw = {}
+        if model == "saaras:v4":                                   # key terms are only accepted by v4
+            raw = os.environ.get("CARMEN_STT_KEYTERMS")
+            kw["keyterms"] = [t.strip() for t in raw.split(",") if t.strip()] if raw is not None else default_keyterms(os.environ.get("CARMEN_AGENCY_NAME", ""))
+        return sarvam.STT(model=model, language=os.environ.get("CARMEN_STT_LANG", "unknown"),
+                          mode=os.environ.get("CARMEN_STT_MODE", "transcribe"), **kw)
+    if provider == "deepgram":
+        return deepgram.STT(model=os.environ.get("CARMEN_STT_MODEL", "nova-3"),
+                            language=os.environ.get("CARMEN_STT_LANG", "en-IN"), smart_format=True, numerals=True)
+    raise ValueError(f"CARMEN_STT must be 'sarvam' or 'deepgram', got {provider!r}")
 
 
 def build_tts():

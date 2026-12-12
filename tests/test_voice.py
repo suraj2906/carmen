@@ -137,10 +137,39 @@ def test_agent_llm_node_uses_service():
     assert agent._ending
 
 
-def test_tts_stt_builders(monkeypatch):
-    monkeypatch.setenv("CARTESIA_API_KEY", "x"); monkeypatch.setenv("ELEVEN_API_KEY", "x"); monkeypatch.setenv("DEEPGRAM_API_KEY", "x")
+def test_stt_builders(monkeypatch):
+    for k in ("SARVAM_API_KEY", "DEEPGRAM_API_KEY", "CARTESIA_API_KEY", "ELEVEN_API_KEY"):
+        monkeypatch.setenv(k, "x")
     from carmen import voice_agent as v
-    assert type(v.build_stt()).__name__ == "STT"
+    monkeypatch.delenv("CARMEN_STT", raising=False)
+    st = v.build_stt()                                           # default is Sarvam
+    assert "sarvam" in type(st).__module__
+    monkeypatch.setenv("CARMEN_STT", "deepgram")
+    assert "deepgram" in type(v.build_stt()).__module__
+    monkeypatch.setenv("CARMEN_STT", "whisper")
+    import pytest
+    with pytest.raises(ValueError):
+        v.build_stt()
+
+
+def test_sarvam_options_and_keyterms(monkeypatch):
+    monkeypatch.setenv("SARVAM_API_KEY", "x")
+    from carmen import voice_agent as v
+    terms = v.default_keyterms("Test Realty")
+    assert terms[0] == "Test Realty" and "Bandra" in terms and len(terms) <= 50 and all(len(t) <= 64 for t in terms)
+    from livekit.plugins.sarvam._utils import validate_keyterms
+    assert validate_keyterms(terms, "saaras:v4")                 # within Sarvam's own limits
+    monkeypatch.setenv("CARMEN_STT", "sarvam"); monkeypatch.setenv("CARMEN_STT_LANG", "hi-IN"); monkeypatch.setenv("CARMEN_STT_KEYTERMS", "Bandra, Powai")
+    st = v.build_stt()
+    assert st is not None
+    monkeypatch.setenv("CARMEN_STT_MODEL", "saaras:v3")          # v3 takes no key terms: must still construct
+    assert v.build_stt() is not None
+
+
+def test_tts_builders(monkeypatch):
+    monkeypatch.setenv("CARTESIA_API_KEY", "x"); monkeypatch.setenv("ELEVEN_API_KEY", "x")
+    from carmen import voice_agent as v
+    monkeypatch.delenv("CARMEN_TTS", raising=False)
     assert "cartesia" in type(v.build_tts()).__module__
     monkeypatch.setenv("CARMEN_TTS", "elevenlabs")
     assert "elevenlabs" in type(v.build_tts()).__module__
