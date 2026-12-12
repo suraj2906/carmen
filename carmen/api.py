@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hmac
 import json
+import os
 from typing import Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
@@ -30,7 +31,11 @@ def build_app(settings: Settings | None = None, service: Service | None = None) 
     s = settings or Settings.from_env()
     if settings is None:
         import logging; logging.getLogger("uvicorn.error").info("carmen database: %s", s.db_path)
-    svc = service or Service(Store(s.db_path), s, make_brain(s.anthropic_api_key, s.model), WhatsAppClient(s.whatsapp_token, s.whatsapp_phone_number_id))
+    dialer = None
+    if service is None and s.voice_enabled and os.environ.get("CARMEN_SIP_OUTBOUND_TRUNK_ID"):
+        from .dialer import LiveKitDialer                    # outbound calling: only when explicitly switched on and a trunk exists
+        dialer = LiveKitDialer()
+    svc = service or Service(Store(s.db_path), s, make_brain(s.anthropic_api_key, s.model), WhatsAppClient(s.whatsapp_token, s.whatsapp_phone_number_id), dialer=dialer)
     app = FastAPI(title="Carmen: AI lead responder for Dubai property", version="0.1.0")
     app.state.service = svc
 
@@ -77,7 +82,7 @@ def build_app(settings: Settings | None = None, service: Service | None = None) 
 
     @app.post("/jobs/followups", dependencies=[Depends(require_key)])
     def followups() -> dict[str, int]:
-        return {"sent": svc.run_followups()}
+        return {"sent": svc.run_followups(), "callbacks": svc.run_callbacks()}
 
     @app.get("/report/weekly", dependencies=[Depends(require_key)])
     def report(text: bool = False) -> Any:

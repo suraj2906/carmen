@@ -206,6 +206,36 @@ def install(app: FastAPI, svc, s) -> None:
         return {"messages": [{"dir": m.direction, "channel": m.channel, "body": m.body, "ts": m.ts.isoformat()} for m in store.history(lead_id)],
                 "audit": store.audit_log(lead_id)}
 
+    # ---- calls (the voice call log: how fast, how clear, what it cost)
+    def my_calls(u: dict) -> list[dict[str, Any]]:
+        ids = {l.id: l for l in visible(u)}
+        out = []
+        for c in store.calls(200):
+            l = ids.get(c["lead_id"])
+            if l is None:
+                continue
+            ms = c["first_sound_ms"]
+            out.append({"id": c["id"], "lead_id": c["lead_id"], "lead_name": display_name(l) or l.phone, "direction": c["direction"], "started_at": c["started_at"],
+                        "ended_at": c["ended_at"], "end_reason": c["end_reason"] or "", "turns": c["turns"] or 0, "misheard": c["misheard"] or 0,
+                        "first_sound_ms": ms, "median_first_sound_ms": sorted(ms)[len(ms) // 2] if ms else None,
+                        "outcome": c["outcome"] or "", "cost_est": c["cost_est"] or 0, "recorded": bool(c["recording"])})
+        return out
+
+    @r.get("/calls")
+    def calls(u: dict = Depends(current)) -> list[dict[str, Any]]:
+        return my_calls(u)
+
+    @r.get("/calls/summary")
+    def calls_summary(u: dict = Depends(current)) -> dict[str, Any]:
+        cs = my_calls(u)
+        allms = sorted(m for c in cs for m in c["first_sound_ms"])
+        turns = sum(c["turns"] for c in cs)
+        return {"calls": len(cs), "median_first_sound_ms": allms[len(allms) // 2] if allms else None,
+                "p90_first_sound_ms": allms[int(len(allms) * 0.9)] if allms else None,
+                "misheard_pct": round(100 * sum(c["misheard"] for c in cs) / turns) if turns else None,
+                "booked": sum(1 for c in cs if c["outcome"] == "booked"), "handoff": sum(1 for c in cs if c["outcome"] == "handoff"),
+                "cost_est": round(sum(c["cost_est"] for c in cs), 2)}
+
     # ---- viewings
     @r.get("/viewings")
     def viewings(frm: str = "", to: str = "", agent: str = "", u: dict = Depends(current)) -> list[dict[str, Any]]:

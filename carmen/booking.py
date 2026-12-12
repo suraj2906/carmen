@@ -88,8 +88,11 @@ def _day_part(h: int) -> str:
     return "morning" if h < 12 else "afternoon" if h < 17 else "evening"
 
 
-def speak_slot(dt: datetime, tz, now: datetime | None = None) -> str:
-    """'Saturday at 6 in the evening' (or 'tomorrow at ...'); how a person would say it."""
+_PART_HI = {"morning": "सुबह", "afternoon": "दोपहर", "evening": "शाम"}
+
+
+def speak_slot(dt: datetime, tz, now: datetime | None = None, lang: str = "en") -> str:
+    """'Saturday at 6 in the evening' (or 'tomorrow at ...'); how a person would say it. lang 'hi': 'Saturday शाम 6 बजे'."""
     d = dt.astimezone(tz)
     h12 = d.hour % 12 or 12
     clock = f"{h12}" if d.minute == 0 else f"{h12}:{d.minute:02d}"
@@ -97,20 +100,27 @@ def speak_slot(dt: datetime, tz, now: datetime | None = None) -> str:
     if now is not None:
         delta = (d.date() - now.astimezone(tz).date()).days
         day = "today" if delta == 0 else "tomorrow" if delta == 1 else day if delta < 7 else d.strftime("%A the ") + str(d.day)
+    if lang == "hi":
+        day_hi = {"today": "आज", "tomorrow": "कल"}.get(day, day)
+        return f"{day_hi} {_PART_HI[_day_part(d.hour)]} {clock} बजे"
     return f"{day} at {clock} in the {_day_part(d.hour)}"
 
 
-def speak_offer(slots: list[datetime], tz, now: datetime | None = None) -> str:
-    parts = [speak_slot(s, tz, now) for s in slots]
+def speak_offer(slots: list[datetime], tz, now: datetime | None = None, lang: str = "en") -> str:
+    parts = [speak_slot(s, tz, now, lang) for s in slots]
+    if lang == "hi":
+        joined = parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " या " + parts[-1]
+        return f"मैं आपको {joined} दे सकती हूँ। इनमें से कौन सा ठीक रहेगा?"
     joined = parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + ", or " + parts[-1]
     return f"I can offer you {joined}. Which one works best for you?"
 
 
 def parse_yes_no(text: str) -> bool | None:
-    t = re.sub(r"[^\w\s]", " ", text.lower()).split()
-    if any(w in t for w in ("no", "nope", "nahi", "nahin", "na", "different", "another", "other")):
+    t = re.sub(r"[^\w\s\u0900-\u097F]", " ", text.lower()).split()
+    if any(w in t for w in ("no", "nope", "nahi", "nahin", "na", "different", "another", "other", "नहीं", "नही", "ना", "mat", "dusra", "doosra")):
         return False
-    if any(w in t for w in ("yes", "yeah", "yep", "ok", "okay", "sure", "fine", "haan", "ha", "theek", "correct", "works", "good")):
+    if any(w in t for w in ("yes", "yeah", "yep", "ok", "okay", "sure", "fine", "haan", "han", "ha", "ji", "theek", "thik", "bilkul", "correct", "works", "good",
+                            "हाँ", "हां", "जी", "ठीक", "बिल्कुल", "सही")):
         return True
     return None
 

@@ -17,7 +17,14 @@ from .models import TERMINAL, Action, Intent, Lead, Message, Status
 from .phone import detect_language
 from .store import Store
 
-HUMAN_REQUEST = re.compile(r"\b(human|real person|agent|manager|call me|speak to (?:someone|a person)|complain\w*)\b|موظف|شخص حقيقي|اتصل", re.I)
+# A clear ask for a person hands off at once. Words that only sometimes mean that ("agent", "call me") are checked first:
+# "call me back tomorrow" or "your agent told me" must not end the bot conversation.
+HUMAN_REQUEST = re.compile(r"\b(human|real person|someone real|(?:speak|talk) to (?:someone|a person|an? (?:agent|human|broker))|connect me|transfer me|"
+                           r"manager|supervisor|complain\w*|insaan|insan|agent se (?:baat|bat)|aadmi se)\b|موظف|شخص حقيقي|इंसान|मैनेजर|एजेंट से बात", re.I)
+HUMAN_MAYBE = re.compile(r"\b(agent|broker|call me|call back|callback)\b|اتصل", re.I)
+NOT_A_REQUEST = re.compile(r"\bcall (?:me )?back (?:tomorrow|later|at|in|after|on|next|tonight|this)\b|\bcall me (?:tomorrow|later|at|in|after|on|next|tonight|this)\b|"
+                           r"\b(?:your|the|an|my) (?:agent|broker)\b.{0,30}\b(?:told|said|showed|called|sent|mentioned|spoke)|\b(?:agent|broker)\b.{0,12}\b(?:told|said|showed)\b|"
+                           r"\b(?:real estate|estate|property) (?:agent|broker)s?\b", re.I)
 # Things the bot must never assert. If the model's reply contains one, we hand off instead of sending.
 FORBIDDEN = re.compile(r"\b(guarantee\w*|100\s?%|risk[- ]free|no risk|assured returns?|will (?:double|appreciate)|best price ever)\b", re.I)
 
@@ -40,6 +47,7 @@ class Service:
         set_market(settings.currency, settings.rent_period)
         self._voice = False                       # True while handling a phone call turn
         self.last_path = ""                       # which branch produced the last reply (logged per voice turn)
+        self._confirm_handoff: set[int] = set()   # leads we asked "shall I connect you to someone?" and are waiting on
         self.compliance = Compliance(store, settings)
         self.calendar = Calendar(store, settings)
         self.brokers: list[tuple[str, str]] = []
@@ -112,10 +120,64 @@ class Service:
         lead.status = Status.CONTACTED
         self.store.save_lead(lead)
         self.crm.push(lead_summary(lead, "lead_created"))
+        if self.s.callback_new_leads:
+            self.call_back(lead, "new_lead")
         return lead
 
+    # ------------------------------------------------------------------ outbound calls (all off unless configured)
+    def call_back(self, lead: Lead, reason: str) -> str:
+        """Ring a lead now if the calling rules allow it, otherwise queue the call for the next legal window.
+        Returns 'dialed', 'queued', 'dial_failed' or 'blocked'. Always goes through compliance.check_voice
+        (which refuses everything while CARMEN_VOICE_ENABLED is false)."""
+        now = self.clock()
+        dec = self.compliance.check_voice(lead, now)
+        if not dec.allowed:
+            self.store.audit(lead.id, "callback_blocked", dec.reason, now)
+            if dec.retry_at and self.s.callback_queue:
+                self.store.add_callback(lead.id, reason, dec.retry_at, now)
+                return "queued"
+            return "blocked"
+        self.store.add_touch(lead.id, "call", now, answered=False)                  # outbound attempts count toward the frequency caps
+        ok = self.dialer.call(lead.phone, {"lead_id": lead.id, "reason": reason, "language": lead.language})
+        self.store.audit(lead.id, "callback_dialed" if ok else "callback_failed", reason, now)
+        return "dialed" if ok else "dial_failed"
+
+    def queue_callback(self, lead: Lead, reason: str) -> bool:
+        """A missed or after-hours call: remember to ring back in the next legal window. No-op unless CARMEN_CALLBACK_QUEUE=true."""
+        if not self.s.callback_queue or lead.status in (Status.OPTED_OUT,) or self.store.in_dnc(lead.phone) or not lead.phone:
+            return False
+        now = self.clock()
+        due = self.compliance.check_voice(lead, now)
+        when = now if due.allowed else (due.retry_at or now)
+        self.store.add_callback(lead.id, reason, when, now)
+        self.store.audit(lead.id, "callback_queued", f"{reason} due {when.isoformat()}", now)
+        return True
+
+    def run_callbacks(self) -> int:
+        """Place the queued calls that are due. Call from the same scheduler as run_followups."""
+        placed, now = 0, self.clock()
+        for cb in self.store.due_callbacks(now):
+            lead = self.store.get_lead(cb["lead_id"])
+            if lead is None or lead.status in (Status.OPTED_OUT, Status.BOOKED, Status.HANDOFF):
+                self.store.set_callback(cb["id"], "cancelled")
+                continue
+            dec = self.compliance.check_voice(lead, now)
+            if not dec.allowed:
+                if dec.retry_at and cb["attempts"] < 3:
+                    self.store.set_callback(cb["id"], "pending", dec.retry_at)
+                else:
+                    self.store.set_callback(cb["id"], "cancelled")
+                continue
+            self.store.add_touch(lead.id, "call", now, answered=False)
+            ok = self.dialer.call(lead.phone, {"lead_id": lead.id, "reason": cb["reason"], "language": lead.language})
+            self.store.audit(lead.id, "callback_dialed" if ok else "callback_failed", cb["reason"], now)
+            self.store.set_callback(cb["id"], "done" if ok else "pending", None if ok else now + timedelta(minutes=30))
+            placed += ok
+        return placed
+
     # ------------------------------------------------------------------ inbound message
-    def handle_inbound(self, phone: str, text: str, wa_id: str = "", name: str = "", media: str = "", channel: str = "whatsapp") -> str | None:
+    def handle_inbound(self, phone: str, text: str, wa_id: str = "", name: str = "", media: str = "", channel: str = "whatsapp",
+                       on_sentence=None) -> str | None:
         """Returns the reply text sent (or None). Safe to call twice with the same wa_id."""
         now = self.clock()
         self.last_path = "unset"
@@ -158,16 +220,29 @@ class Service:
                 return tr(lead.language, "handoff")
             lead.status, lead.followup_step = Status.QUALIFYING, 0   # re-engaged after going cold
             lead.created_at = now
-        if HUMAN_REQUEST.search(text):
+        if lead.id in self._confirm_handoff:                       # answer to "shall I connect you?"
+            self._confirm_handoff.discard(lead.id)
+            if parse_yes_no(text) is True:
+                self.last_path = "handoff_confirmed"
+                reply = tr(lead.language, "handoff")
+                self._handoff(lead, "customer_asked_for_human", reply)
+                return reply
+        elif HUMAN_REQUEST.search(text):
             self.last_path = "handoff_human_keyword"
             reply = tr(lead.language, "handoff")
             self._handoff(lead, "customer_asked_for_human", reply)
+            return reply
+        elif HUMAN_MAYBE.search(text) and not NOT_A_REQUEST.search(text) and lead.status != Status.AWAITING_SLOT:
+            self.last_path = "handoff_confirm_asked"
+            self._confirm_handoff.add(lead.id)
+            reply = tr(lead.language, "confirm_handoff")
+            self._send(lead, reply)
             return reply
         if lead.status == Status.AWAITING_SLOT:
             self.last_path = "slot_reply"
             return self._slot_reply(lead, text)
 
-        turn = self.brain.respond(Context(lead, self.store.history(lead.id), text, self.s.agency_name, self.s.persona, channel))
+        turn = self.brain.respond(Context(lead, self.store.history(lead.id), text, self.s.agency_name, self.s.persona, channel, on_sentence))
         self.last_path = f"brain:{getattr(self.brain, 'last_used', type(self.brain).__name__)}"
         if turn.intent and lead.intent == Intent.UNKNOWN:
             lead.intent = turn.intent
@@ -215,8 +290,8 @@ class Service:
         lead.offered_slots = [s.isoformat() for s in slots]
         lead.status = Status.AWAITING_SLOT
         self.store.save_lead(lead)
-        if self._voice and lead.language == "en":                 # spoken: day and time, no "reply 1, 2 or 3"
-            reply = speak_offer(slots, self.s.tz, now)
+        if self._voice and lead.language in ("en", "hi"):          # spoken: day and time, no "reply 1, 2 or 3"
+            reply = speak_offer(slots, self.s.tz, now, lead.language)
         else:
             listing = "\n".join(f"{i}. {fmt_slot(s, tz=self.s.tz)}" for i, s in enumerate(slots, 1))
             reply = tr(lead.language, "offer", slots=listing)
@@ -275,7 +350,7 @@ class Service:
         if chosen is None:
             pick = getattr(self.brain, "pick_slot", None)
             if pick:
-                idx = pick(text, [speak_slot(s, tz, now) for s in slots])
+                idx = pick(text, [speak_slot(s, tz, now) for s in slots])                 # labels stay English: they are for the model
                 if idx and 1 <= idx <= len(slots):
                     chosen, how = slots[idx - 1], "claude"
         if chosen is not None:
@@ -286,15 +361,15 @@ class Service:
         self.last_path = f"slot_voice:unclear:{misses}"
         log.info("slot answer not understood (miss %s): %r", misses, text[:80])
         if misses >= 6:                                            # safety valve so a call cannot loop forever
-            reply = "I'm sorry, I'm having trouble hearing the time. One of our agents will call you to fix it."
+            reply = tr(lead.language, "slot_trouble")
             self._handoff(lead, "slot_unclear_after_retries", reply)
             return reply
         if misses >= 2:
             q["_slot_confirm"] = 1
-            reply = f"No problem. Would {speak_slot(slots[0], tz, now)} work for you? Please say yes or no."
+            reply = tr(lead.language, "slot_confirm", slot=speak_slot(slots[0], tz, now, lead.language))
         else:
-            pair = " or ".join(speak_slot(s, tz, now) for s in slots[:2])
-            reply = f"Sorry, I didn't catch that. Which is better, {pair}?"
+            pair = f" {tr(lead.language, 'or')} ".join(speak_slot(s, tz, now, lead.language) for s in slots[:2])
+            reply = tr(lead.language, "slot_retry", pair=pair)
         self.store.save_lead(lead)
         self._send(lead, reply)
         return reply
@@ -324,12 +399,16 @@ class Service:
         return sent
 
     # ------------------------------------------------------------------ voice helpers
-    def confirm_booking_whatsapp(self, lead: Lead, when: str) -> None:
+    def whatsapp_live(self) -> bool:
+        """True when a WhatsApp message would really be delivered (a token is set), not just recorded in dry-run."""
+        return bool(self.wa) and not getattr(self.wa, "dry_run", False)
+
+    def confirm_booking_whatsapp(self, lead: Lead, when: str) -> bool:
         """After a booking made on a call, send the confirmation to the caller's WhatsApp.
-        A call does not open the 24h window, so this goes out as an approved template."""
+        A call does not open the 24h window, so this goes out as an approved template. Returns True only if it really went out."""
         dec = self.compliance.check_whatsapp(lead, self.clock(), reply_to_inbound=True)
         if not dec.allowed:
-            return
+            return False
         first = lead.name.split(" ")[0] if lead.name else "there"
         text = tr(lead.language, "booked", when=when, agent=lead.assigned_agent or "our agent")
         was, self._voice = self._voice, False
@@ -337,3 +416,29 @@ class Service:
             self._send(lead, text, template=self.s.confirm_template, params=[first, when, lead.assigned_agent or "our agent"], mode=dec.mode)
         finally:
             self._voice = was
+        return self.whatsapp_live()
+
+    def broker_phone(self, lead: Lead) -> str:
+        return next((p for n, p in self.brokers if n == lead.assigned_agent and p), "")
+
+    def send_call_summary(self, lead: Lead) -> bool:
+        """WhatsApp recap after a call that did not end in a booking. Off unless CARMEN_CALL_SUMMARY=true; needs its own approved template."""
+        if not self.s.call_summary or lead.status in (Status.OPTED_OUT, Status.BOOKED):
+            return False
+        dec = self.compliance.check_whatsapp(lead, self.clock(), reply_to_inbound=True)
+        if not dec.allowed:
+            return False
+        q = lead.qualification
+        bits = [b for b in (lead.intent.value if lead.intent != Intent.UNKNOWN else "", q.get("bedrooms") and f"{q['bedrooms']} bed",
+                            q.get("area"), q.get("budget_aed") and f"{self.s.currency} {int(q['budget_aed']):,}") if b]
+        need = ", ".join(bits) or "your property search"
+        nxt = "One of our agents will contact you shortly." if lead.status == Status.HANDOFF else "Reply here any time and we will pick up where we left off."
+        first = lead.name.split(" ")[0] if lead.name else "there"
+        text = f"Hi {first}, thanks for calling {self.s.agency_name}. Here is what we noted: {need}. {nxt}"
+        was, self._voice = self._voice, False
+        try:
+            self._send(lead, text, template=self.s.summary_template, params=[first, need, nxt], mode=dec.mode)
+        finally:
+            self._voice = was
+        self.store.audit(lead.id, "call_summary_sent", need[:120], self.clock())
+        return True

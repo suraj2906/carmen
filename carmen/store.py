@@ -29,6 +29,14 @@ CREATE TABLE IF NOT EXISTS viewings(
   id INTEGER PRIMARY KEY AUTOINCREMENT, lead_id INTEGER, agent TEXT, start TEXT, end TEXT, status TEXT
 );
 CREATE TABLE IF NOT EXISTS dnc(phone TEXT PRIMARY KEY, reason TEXT, ts TEXT);
+CREATE TABLE IF NOT EXISTS calls(            -- one row per phone call: what happened, how fast, what it cost
+  id INTEGER PRIMARY KEY AUTOINCREMENT, lead_id INTEGER, direction TEXT, phone TEXT, started_at TEXT, ended_at TEXT,
+  end_reason TEXT, turns INTEGER DEFAULT 0, misheard INTEGER DEFAULT 0, first_sound_ms TEXT DEFAULT '[]',
+  chars_spoken INTEGER DEFAULT 0, outcome TEXT, cost_est REAL DEFAULT 0, recording TEXT, recording_expires TEXT
+);
+CREATE TABLE IF NOT EXISTS callbacks(          -- calls Carmen should place later (new leads, missed or after-hours calls)
+  id INTEGER PRIMARY KEY AUTOINCREMENT, lead_id INTEGER, reason TEXT, due_at TEXT, status TEXT DEFAULT 'pending', created_at TEXT, attempts INTEGER DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY AUTOINCREMENT, lead_id INTEGER, event TEXT, detail TEXT, ts TEXT);
 """
 
@@ -143,6 +151,52 @@ class Store:
 
     def viewings_all(self) -> list[dict[str, Any]]:
         return [dict(r) for r in self.db.execute("SELECT * FROM viewings ORDER BY start")]
+
+    # ---- call log
+    def start_call(self, lead_id: int | None, direction: str, phone: str, ts: datetime) -> int:
+        cur = self.db.execute("INSERT INTO calls(lead_id,direction,phone,started_at) VALUES(?,?,?,?)", (lead_id, direction, phone, _iso(ts)))
+        self.db.commit()
+        return cur.lastrowid
+
+    def update_call(self, call_id: int, **fields: Any) -> None:
+        if "first_sound_ms" in fields and not isinstance(fields["first_sound_ms"], str):
+            fields["first_sound_ms"] = json.dumps(fields["first_sound_ms"])
+        for k in ("ended_at", "recording_expires"):
+            if isinstance(fields.get(k), datetime):
+                fields[k] = _iso(fields[k])
+        sets = ",".join(f"{k}=?" for k in fields)
+        self.db.execute(f"UPDATE calls SET {sets} WHERE id=?", [*fields.values(), call_id])
+        self.db.commit()
+
+    def calls(self, limit: int = 100) -> list[dict[str, Any]]:
+        rows = self.db.execute("""SELECT c.*, l.name AS lead_name, l.status AS lead_status FROM calls c
+                                  LEFT JOIN leads l ON l.id = c.lead_id ORDER BY c.id DESC LIMIT ?""", (limit,))
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["first_sound_ms"] = json.loads(d.get("first_sound_ms") or "[]")
+            out.append(d)
+        return out
+
+    # ---- callbacks (outbound calls waiting for a legal window)
+    def add_callback(self, lead_id: int, reason: str, due_at: datetime, created_at: datetime) -> int:
+        cur = self.db.execute("INSERT INTO callbacks(lead_id,reason,due_at,created_at) VALUES(?,?,?,?)", (lead_id, reason, _iso(due_at), _iso(created_at)))
+        self.db.commit()
+        return cur.lastrowid
+
+    def due_callbacks(self, now: datetime) -> list[dict[str, Any]]:
+        rows = self.db.execute("SELECT * FROM callbacks WHERE status='pending' ORDER BY due_at")
+        return [dict(r) for r in rows if _dt(r["due_at"]) <= now]
+
+    def set_callback(self, cb_id: int, status: str, due_at: datetime | None = None) -> None:
+        if due_at is not None:
+            self.db.execute("UPDATE callbacks SET status=?, due_at=?, attempts=attempts+1 WHERE id=?", (status, _iso(due_at), cb_id))
+        else:
+            self.db.execute("UPDATE callbacks SET status=?, attempts=attempts+1 WHERE id=?", (status, cb_id))
+        self.db.commit()
+
+    def callbacks(self) -> list[dict[str, Any]]:
+        return [dict(r) for r in self.db.execute("SELECT * FROM callbacks ORDER BY id DESC LIMIT 100")]
 
     # ---- audit trail (every automated decision is explainable)
     def audit(self, lead_id: int | None, event: str, detail: str, ts: datetime) -> None:

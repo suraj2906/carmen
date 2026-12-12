@@ -13,13 +13,17 @@ def _abs_db(p: str) -> str:
     return p if p == ":memory:" else os.path.abspath(os.path.expanduser(os.path.expandvars(p)))
 
 
+def _flag(v: str) -> bool:
+    return v.strip().lower() in ("1", "true", "yes", "on")
+
+
 @dataclass
 class Settings:
     db_path: str = "carmen.db"
     agency_name: str = "Example Realty"
     persona: str = "Carmen"
     anthropic_api_key: str = ""
-    model: str = "claude-sonnet-5-5"
+    model: str = "claude-haiku-5-5"
     whatsapp_token: str = ""
     whatsapp_phone_number_id: str = ""
     whatsapp_app_secret: str = ""
@@ -34,6 +38,16 @@ class Settings:
     brokers: str = ""            # "Name:+9715...,Name2:+9715..." round-robin
     voice_enabled: bool = False
     crm_webhook_url: str = ""
+    # Voice features that are OFF until someone decides to switch them on (some need accounts, some need a legal view).
+    ask_name: bool = True              # voice: ask the caller's name early
+    max_call_turns: int = 40           # a call longer than this is handed to a broker
+    live_transfer: bool = False        # voice: ring the broker's phone through the SIP trunk on handoff
+    call_summary: bool = False         # WhatsApp recap after a call (needs its own approved template)
+    summary_template: str = "call_summary"
+    record_calls: bool = False         # record audio (LiveKit egress); the greeting only mentions recording when this is on
+    recording_retention_days: int = 30
+    callback_new_leads: bool = False   # outbound: ring new portal/website leads within a minute (also needs voice_enabled)
+    callback_queue: bool = False       # outbound: return missed and after-hours calls in the next legal window
     intake_key: str = "change-me"
 
     # Policy knobs (defaults follow docs/03-compliance.md; verify with counsel).
@@ -60,7 +74,7 @@ class Settings:
             agency_name=e("CARMEN_AGENCY_NAME", "Example Realty"),
             persona=e("CARMEN_BRAND_PERSONA", "Carmen"),
             anthropic_api_key=e("ANTHROPIC_API_KEY", ""),
-            model=e("CARMEN_MODEL", "claude-sonnet-5-5"),
+            model=e("CARMEN_MODEL", "claude-haiku-5-5"),
             whatsapp_token=e("WHATSAPP_TOKEN", ""),
             whatsapp_phone_number_id=e("WHATSAPP_PHONE_NUMBER_ID", ""),
             whatsapp_app_secret=e("WHATSAPP_APP_SECRET", ""),
@@ -75,5 +89,14 @@ class Settings:
             default_cc=e("CARMEN_DEFAULT_CC", "971"),
             voice_enabled=e("CARMEN_VOICE_ENABLED", "false").lower() == "true",
             crm_webhook_url=e("CARMEN_CRM_WEBHOOK_URL", ""),
+            ask_name=_flag(e("CARMEN_ASK_NAME", "true")),
+            max_call_turns=int(e("CARMEN_MAX_CALL_TURNS", "40")),
+            live_transfer=_flag(e("CARMEN_LIVE_TRANSFER", "false")),
+            call_summary=_flag(e("CARMEN_CALL_SUMMARY", "false")),
+            summary_template=e("WHATSAPP_SUMMARY_TEMPLATE", "call_summary"),
+            record_calls=_flag(e("CARMEN_RECORD_CALLS", "false")),
+            recording_retention_days=int(e("CARMEN_RECORDING_RETENTION_DAYS", "30")),
+            callback_new_leads=_flag(e("CARMEN_CALLBACK_NEW_LEADS", "false")),
+            callback_queue=_flag(e("CARMEN_CALLBACK_QUEUE", "false")),
             intake_key=e("CARMEN_INTAKE_KEY", "change-me"),
         )

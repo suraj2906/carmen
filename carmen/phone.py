@@ -50,8 +50,18 @@ def is_uae_mobile(e164: str) -> bool:
     return bool(re.fullmatch(r"\+9715\d{8}", e164 or ""))
 
 
+_HINGLISH = frozenset("""hai hain nahi nahin chahiye chahie mujhe mereko mera meri mere aap aapka aapki aapko kitna kitne kitni kya kaun kahan
+kaise bhai haan theek thik accha acha abhi kal parso karna karo karni dekhna dikhao dikha batao bataiye bataye lena lene lunga lungi rehna
+chahta chahti chahte hoon hun toh bhi aur lekin kyunki ghar jaldi agle pichle mahine saal""".split())
+
+
+def _hinglish_hits(text: str) -> int:
+    """How many distinct common Hindi words appear in Roman letters (Hinglish)."""
+    return len({w for w in re.findall(r"[a-z]+", text.lower()) if w in _HINGLISH})
+
+
 def detect_language(text: str) -> str:
-    """Script-level detection: ar, ru, hi (Devanagari), ur (Arabic script + Urdu letters), else en."""
+    """Script-level detection: ar, ru, hi (Devanagari, or Hinglish in Roman letters), ur (Arabic script + Urdu letters), else en."""
     if not text:
         return "en"
     counts = {"ar": 0, "ru": 0, "hi": 0, "lat": 0}
@@ -70,8 +80,10 @@ def detect_language(text: str) -> str:
         elif ch.isalpha():
             counts["lat"] += 1
     top = max(counts, key=counts.get)
+    if counts["hi"] and counts["hi"] >= counts["lat"] * 0.3:          # Devanagari mixed with English words is still Hindi
+        return "hi"
     if counts[top] == 0 or top == "lat":
-        return "en"
+        return "hi" if _hinglish_hits(text) >= 2 else "en"
     if top == "ar" and urdu_hits >= 2:
         return "ur"
     return top

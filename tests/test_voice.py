@@ -53,6 +53,7 @@ def test_spoken_slot_choices():
 
 def test_call_flow_books_and_confirms_on_whatsapp():
     svc, wa, t = make()
+    svc.s.record_calls, svc.s.ask_name = True, False
     call = VoiceCall(svc, "9000000002", "+912200000000")
     g = call.start()
     assert "virtual assistant" in g.speech and "recorded" in g.speech and not g.end_call
@@ -67,7 +68,7 @@ def test_call_flow_books_and_confirms_on_whatsapp():
     assert "I can offer you" in r.speech and "Option 1:" not in r.speech and not r.end_call
     assert svc.store.get_lead(lead.id).last_inbound_at is None
     r = call.hear("option two")
-    assert r.end_call and "WhatsApp" in r.speech
+    assert r.end_call and "WhatsApp" not in r.speech          # dry-run WhatsApp: nothing really sent, so nothing promised
     assert svc.store.get_lead(lead.id).status == Status.BOOKED
     # nothing was sent over WhatsApp during the call except: broker alert + caller confirmation template
     kinds = [(o.to, o.kind) for o in wa.sent]
@@ -206,8 +207,9 @@ def test_session_has_an_llm_and_llm_node_streams(monkeypatch):
     assert isinstance(v.NullLLM(), llm.LLM)
 
     class FakeCall:
-        def hear(self, text):
-            return SimpleNamespace(speech=f"you said {text}", end_call=False)
+        lead = None
+        def hear(self, text, emit=None):
+            return SimpleNamespace(speech=f"you said {text}", end_call=False, transfer_to="")
 
     ctx = llm.ChatContext()
     ctx.add_message(role="user", content="two bedroom in Bandra")
@@ -261,7 +263,7 @@ def test_claude_brain_voice_prompt_and_logged_failure(caplog):
     ctx = Context(Lead(id=1, phone="+911"), [], "hello", "Test Realty", "Carmen", "voice")
     with caplog.at_level(logging.ERROR):
         b.respond(ctx)
-    assert "spoken phone call" in seen["system"] and "NOT handoffs" in seen["system"]
+    assert "spoken phone call" in str(seen["system"]) and "NOT handoffs" in str(seen["system"])
     assert any("Claude call or reply parsing failed" in r.message for r in caplog.records)
 
 
