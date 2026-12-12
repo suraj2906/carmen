@@ -449,3 +449,19 @@ def test_outbound_opening_discloses_ai_and_offers_stop():
     g = call.start_outbound(lead.id)
     assert "virtual assistant" in g.speech and "say stop" in g.speech and "Neha" in g.speech and "BND-1" in g.speech
     assert svc.store.calls()[0]["direction"] == "out"
+
+
+# ---------------------------------------------------------------- 6. caller-script regression suite (offline)
+def test_hinglish_caller_scripts_all_pass():
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location("voice_eval", Path(__file__).resolve().parent.parent / "scripts" / "voice_eval.py")
+    ev = importlib.util.module_from_spec(spec); spec.loader.exec_module(ev)
+    scripts = json.loads(ev.SCRIPTS.read_text())
+    assert len(scripts) >= 20
+    failures = []
+    for i, sc in enumerate(scripts):
+        bad = ev.check(sc, ev.run_script(sc, None, i))
+        if bad:
+            failures.append((sc["name"], bad))
+    assert not failures, failures

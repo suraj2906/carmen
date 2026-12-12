@@ -11,6 +11,7 @@ const CHIPS = ['', 'handoff', 'new', 'qualifying', 'awaiting_slot', 'booked', 'c
 const P = {
   dashboard: '<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',
   leads: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+  calls: '<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/>',
   viewings: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
   phone: '<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/>',
   chat: '<path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8z"/>',
@@ -78,12 +79,12 @@ function loginView() {
 }
 
 // ---------- shell
-const NAV = [['dashboard', 'Dashboard'], ['leads', 'Leads'], ['viewings', 'Viewings']];
+const NAV = [['dashboard', 'Dashboard'], ['leads', 'Leads'], ['calls', 'Calls'], ['viewings', 'Viewings']];
 function shell(route, html) {
   const m = state.me;
   $('#root').innerHTML = `<a class="skip" href="#view">Skip to content</a><div class="app"><aside class="side"><div class="brand"><i></i>${esc(m.persona)}</div><nav class="nav" aria-label="Main">
   ${NAV.map(([k, t]) => `<a href="#/${k}" class="${route === k ? 'on' : ''}"${route === k ? ' aria-current="page"' : ''}>${ic(k)}<span>${t}</span></a>`).join('')}
-  ${['Calls', 'Settings', 'Compliance'].map(t => `<span class="soon" aria-disabled="true">${ic('clock')}<span>${t}</span><small>soon</small></span>`).join('')}</nav>
+  ${['Settings', 'Compliance'].map(t => `<span class="soon" aria-disabled="true">${ic('clock')}<span>${t}</span><small>soon</small></span>`).join('')}</nav>
   <div class="me"><b><span class="dot"></span>${esc(m.persona)} is on</b><div>AI lead responder for ${esc(m.agency)}</div>
   <div>${m.whatsapp_live ? 'WhatsApp live' : 'WhatsApp in dry-run'}</div><div>${esc(m.username)} (${esc(m.role)})</div></div></aside>
   <main class="main"><div class="top"><h1>${esc(NAV.find(n => n[0] === route)[1])}</h1><span class="grow"></span>
@@ -217,6 +218,22 @@ function closeDrawer(instant) {
   setTimeout(() => { document.querySelectorAll('.closing').forEach(e => e.remove()); }, 210);
 }
 
+// ---------- calls
+async function calls() {
+  shell('calls');
+  const [rows, sm] = await Promise.all([api('/calls'), api('/calls/summary')]);
+  const ms = v => v == null ? '-' : v < 1000 ? `${v} ms` : `${(v / 1000).toFixed(1)} s`;
+  const fact = (k, v) => `<div class="fact"><span>${k}</span><b>${v}</b></div>`;
+  $('#view').innerHTML = `<div class="facts" style="margin-bottom:14px">${fact('Calls', sm.calls)}${fact('Median first sound', ms(sm.median_first_sound_ms))}${fact('Slowest 1 in 10', ms(sm.p90_first_sound_ms))}
+    ${fact('Turns not understood', sm.misheard_pct == null ? '-' : sm.misheard_pct + '%')}${fact('Booked / handed over', sm.booked + ' / ' + sm.handoff)}${fact('Estimated cost', '$' + sm.cost_est)}</div>
+  <div class="panel listcol">${rows.length ? `<table><thead><tr><th>When</th><th>Lead</th><th class="hm">Direction</th><th>Turns</th><th>First sound</th><th class="hm">Not understood</th><th>Outcome</th><th class="hm">Cost</th></tr></thead><tbody>
+  ${rows.map(c => `<tr data-lead="${c.lead_id}" tabindex="0" role="button" aria-label="Open ${esc(c.lead_name)}"><td>${fmtDT(c.started_at)}</td><td><b>${esc(c.lead_name)}</b></td><td class="hm">${c.direction === 'out' ? 'Carmen called' : 'Inbound'}</td>
+   <td>${c.turns}</td><td>${ms(c.median_first_sound_ms)}</td><td class="hm">${c.misheard}</td><td>${c.outcome ? pill(c.outcome) : '-'}</td><td class="hm">$${(+c.cost_est).toFixed(2)}</td></tr>`).join('')}</tbody></table>`
+    : '<p class="sub" style="padding:18px">No calls yet. They appear here after the first phone or browser test call.</p>'}</div>
+  <p class="sub" style="margin-top:12px">First sound is the time from the caller stopping to Carmen starting to speak. Cost is an estimate from list prices.</p>`;
+  bindLeadClicks();
+}
+
 // ---------- viewings
 async function viewings() {
   shell('viewings');
@@ -244,7 +261,7 @@ async function viewings() {
 }
 
 // ---------- router
-const ROUTES = {dashboard, leads, viewings};
+const ROUTES = {dashboard, leads, calls, viewings};
 async function render() {
   closeDrawer(true); const wasStill = still; still = false;
   if (!state.me) { try { state.me = await api('/me'); } catch { return loginView(); } }
