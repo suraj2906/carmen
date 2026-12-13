@@ -29,6 +29,7 @@ from .channels import WhatsAppClient
 from .config import Settings
 from .service import Service
 from .store import Store
+from .phone import normalize_phone
 from .voice_core import VoiceCall
 
 log = logging.getLogger("carmen.voice")
@@ -381,6 +382,33 @@ def _wire_events(session: AgentSession, agent: CarmenAgent, call: VoiceCall) -> 
     session.on("user_state_changed", on_user)
 
 
+def _is_sip(participant) -> bool:
+    """True for a real phone leg. The playground and browser tests join as ordinary participants."""
+    try:
+        from livekit import rtc
+        return participant.kind == rtc.ParticipantKind.PARTICIPANT_KIND_SIP
+    except Exception:
+        return any(k.startswith("sip.") for k in (participant.attributes or {}))
+
+
+def pick_caller(attrs: dict, is_sip: bool, outbound: bool, default_cc: str) -> tuple[str, bool]:
+    """Caller number for this call and whether it is a test call (each test call starts a new lead).
+
+    A real phone call with a hidden number stays anonymous. A playground or browser test has no caller ID at all,
+    so it uses CARMEN_TEST_CALLER, or a clearly fake all-zero number when that is not set, and carries on."""
+    caller = attrs.get("sip.phoneNumber", "")            # attribute names per LiveKit SIP docs; verify on first call
+    if caller or outbound or is_sip:
+        return caller, False
+    caller = os.environ.get("CARMEN_TEST_CALLER", "").strip()
+    if caller and not normalize_phone(caller, default_cc):
+        log.warning("CARMEN_TEST_CALLER=%r is not a valid number for country code %s: using a stand-in", caller, default_cc)
+        caller = ""
+    if not caller:
+        caller = "+" + (default_cc or "91") + "0" * 10       # fake on purpose; the dashboard shows it as "Test caller"
+        log.warning("test call with no caller ID: using stand-in %s (set CARMEN_TEST_CALLER to choose one)", caller)
+    return caller, os.environ.get("CARMEN_TEST_FRESH", "1") != "0"   # by default each test call starts a new lead
+
+
 async def entrypoint(ctx: JobContext) -> None:
     await ctx.connect()
     meta = {}
@@ -391,11 +419,7 @@ async def entrypoint(ctx: JobContext) -> None:
     participant = await ctx.wait_for_participant()
     attrs = participant.attributes or {}
     outbound = meta.get("direction") == "out" and meta.get("lead_id")
-    caller = attrs.get("sip.phoneNumber", "")            # attribute names per LiveKit SIP docs; verify on first call
-    fresh = False
-    if not caller and not outbound:                      # browser/playground test: no SIP leg, so use a stand-in number
-        caller = os.environ.get("CARMEN_TEST_CALLER", "")
-        fresh = bool(caller) and os.environ.get("CARMEN_TEST_FRESH", "1") != "0"   # each test call starts a new lead
+    caller, fresh = pick_caller(attrs, _is_sip(participant), bool(outbound), get_service().s.default_cc)
     called = attrs.get("sip.trunkPhoneNumber", "")
     call = VoiceCall(get_service(), caller, called, fresh=fresh)
     agent = CarmenAgent(call, ctx, sip_identity=participant.identity)

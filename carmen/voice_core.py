@@ -15,7 +15,7 @@ from dataclasses import dataclass
 
 from .brain import MARKET, missing_fields, tr
 from .models import Intent, Lead, Status
-from .phone import normalize_phone
+from .phone import is_stand_in, normalize_phone
 from .service import Service
 
 _DAYS = {"Mon": "Monday", "Tue": "Tuesday", "Wed": "Wednesday", "Thu": "Thursday", "Fri": "Friday", "Sat": "Saturday", "Sun": "Sunday"}
@@ -116,7 +116,8 @@ class VoiceCall:
     def __init__(self, svc: Service, caller: str, called: str = "", fresh: bool = False):
         self.fresh = fresh                                         # test calls: every call is a brand-new lead
         self.svc = svc
-        self.phone = normalize_phone(caller, svc.s.default_cc) or ""
+        # a test call's stand-in number (all zeros) is kept as given; a real caller's number must be valid
+        self.phone = normalize_phone(caller, svc.s.default_cc) or (caller if is_stand_in(caller) else "")
         self.called = called
         self.lead: Lead | None = None
         self._ended = False

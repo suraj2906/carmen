@@ -465,3 +465,40 @@ def test_hinglish_caller_scripts_all_pass():
         if bad:
             failures.append((sc["name"], bad))
     assert not failures, failures
+
+
+def test_pick_caller_playground_without_test_number(monkeypatch):
+    from carmen import voice_agent as v
+    monkeypatch.delenv("CARMEN_TEST_CALLER", raising=False)
+    caller, fresh = v.pick_caller({}, is_sip=False, outbound=False, default_cc="91")
+    assert caller == "+910000000000" and fresh
+
+
+def test_pick_caller_bad_test_number_falls_back(monkeypatch):
+    from carmen import voice_agent as v
+    monkeypatch.setenv("CARMEN_TEST_CALLER", "12345")
+    assert v.pick_caller({}, is_sip=False, outbound=False, default_cc="91")[0] == "+910000000000"
+    monkeypatch.setenv("CARMEN_TEST_CALLER", "+919820012345")
+    assert v.pick_caller({}, is_sip=False, outbound=False, default_cc="91")[0] == "+919820012345"
+
+
+def test_pick_caller_real_phone_with_hidden_number_stays_anonymous(monkeypatch):
+    from carmen import voice_agent as v
+    monkeypatch.setenv("CARMEN_TEST_CALLER", "+919820012345")
+    assert v.pick_caller({}, is_sip=True, outbound=False, default_cc="91") == ("", False)
+    assert v.pick_caller({"sip.phoneNumber": "+919820099999"}, is_sip=True, outbound=False, default_cc="91")[0] == "+919820099999"
+
+
+def test_stand_in_number_starts_a_call(tmp_path):
+    from carmen.config import Settings
+    from carmen.service import Service
+    from carmen.store import Store
+    from carmen.brain import RuleBrain
+    from carmen.channels import WhatsAppClient
+    from carmen.voice_core import VoiceCall
+    s = Settings.from_env()
+    s.db_path = str(tmp_path / "t.db")
+    svc = Service(Store(s.db_path), s, RuleBrain(), WhatsAppClient("", ""))
+    call = VoiceCall(svc, "+910000000000", fresh=True)
+    turn = call.start()
+    assert call.phone == "+910000000000" and "can't see your number" not in turn.speech and not turn.end_call

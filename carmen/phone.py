@@ -46,6 +46,11 @@ def normalize_phone(raw: str, default_cc: str = "971") -> str | None:
     return "+" + d
 
 
+def is_stand_in(e164: str) -> bool:
+    """The fake all-zero number a playground test call uses when it has no caller ID."""
+    return bool(re.fullmatch(r"\+\d{1,3}0{10}", e164 or ""))
+
+
 def is_uae_mobile(e164: str) -> bool:
     return bool(re.fullmatch(r"\+9715\d{8}", e164 or ""))
 

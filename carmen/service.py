@@ -14,7 +14,7 @@ from .config import Settings
 from .crm import CRM, WebhookCRM, lead_summary
 from .followup import is_due, nudge_text
 from .models import TERMINAL, Action, Intent, Lead, Message, Status
-from .phone import detect_language
+from .phone import detect_language, is_stand_in
 from .store import Store
 
 # A clear ask for a person hands off at once. Words that only sometimes mean that ("agent", "call me") are checked first:
@@ -408,6 +408,8 @@ class Service:
     def confirm_booking_whatsapp(self, lead: Lead, when: str) -> bool:
         """After a booking made on a call, send the confirmation to the caller's WhatsApp.
         A call does not open the 24h window, so this goes out as an approved template. Returns True only if it really went out."""
+        if is_stand_in(lead.phone):                      # playground test call: nobody to message
+            return False
         dec = self.compliance.check_whatsapp(lead, self.clock(), reply_to_inbound=True)
         if not dec.allowed:
             return False
@@ -425,6 +427,8 @@ class Service:
 
     def send_call_summary(self, lead: Lead) -> bool:
         """WhatsApp recap after a call that did not end in a booking. Off unless CARMEN_CALL_SUMMARY=true; needs its own approved template."""
+        if is_stand_in(lead.phone):                      # playground test call: nobody to message
+            return False
         if not self.s.call_summary or lead.status in (Status.OPTED_OUT, Status.BOOKED):
             return False
         dec = self.compliance.check_whatsapp(lead, self.clock(), reply_to_inbound=True)
