@@ -92,4 +92,4 @@ def test_switch_keeps_the_new_rent_budget_from_the_same_sentence():
     call.hear("around 1.5 crore")
     call.hear("No, I'm looking to rent for 15,000")
     lead = svc.store.latest_lead_by_phone(CALLER)
-    assert lead.intent == Intent.RENT and lead.qualification.get("budget") == 15000
+    assert lead.intent == Intent.RENT and lead.qualification.get("budget_aed") == 15000

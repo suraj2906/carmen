@@ -249,7 +249,7 @@ class Service:
         if turn.intent and turn.intent != lead.intent:              # first answer, or the caller switched buy <-> rent
             if lead.intent != Intent.UNKNOWN:
                 self.store.audit(lead.id, "intent_changed", f"{lead.intent.value} -> {turn.intent.value}", now)
-                lead.qualification.pop("budget", None)             # a purchase budget is not a monthly rent; this turn's own figure is kept below
+                lead.qualification.pop("budget_aed", None)             # a purchase budget is not a monthly rent; this turn's own figure is kept below
             lead.intent = turn.intent
             if lead.intent == Intent.RENT:
                 lead.qualification.pop("financing", None)          # cash or mortgage only matters for buyers
