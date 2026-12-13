@@ -91,18 +91,27 @@ def _day_part(h: int) -> str:
 _PART_HI = {"morning": "सुबह", "afternoon": "दोपहर", "evening": "शाम"}
 
 
-def speak_slot(dt: datetime, tz, now: datetime | None = None, lang: str = "en") -> str:
-    """'Saturday at 6 in the evening' (or 'tomorrow at ...'); how a person would say it. lang 'hi': 'Saturday शाम 6 बजे'."""
+def speak_slot(dt: datetime, tz, now: datetime | None = None, lang: str = "en", weekday: bool = False) -> str:
+    """'Saturday at 6 in the evening' (or 'tomorrow at ...'); how a person would say it. lang 'hi': 'Saturday शाम 6 बजे'.
+    weekday=True adds the day name after today/tomorrow ('tomorrow, Monday, at 12 noon'), for a booking confirmation."""
     d = dt.astimezone(tz)
     h12 = d.hour % 12 or 12
     clock = f"{h12}" if d.minute == 0 else f"{h12}:{d.minute:02d}"
-    day = d.strftime("%A")
+    name = d.strftime("%A")
+    day, rel = name, ""
     if now is not None:
         delta = (d.date() - now.astimezone(tz).date()).days
-        day = "today" if delta == 0 else "tomorrow" if delta == 1 else day if delta < 7 else d.strftime("%A the ") + str(d.day)
+        rel = "today" if delta == 0 else "tomorrow" if delta == 1 else ""
+        day = rel or (name if delta < 7 else d.strftime("%A the ") + str(d.day))
     if lang == "hi":
         day_hi = {"today": "आज", "tomorrow": "कल"}.get(day, day)
+        if weekday and rel:
+            day_hi += f", {name},"
         return f"{day_hi} {_PART_HI[_day_part(d.hour)]} {clock} बजे"
+    if weekday and rel:
+        day = f"{rel}, {name},"
+    if d.hour == 12 and d.minute == 0:
+        return f"{day} at 12 noon"
     return f"{day} at {clock} in the {_day_part(d.hour)}"
 
 

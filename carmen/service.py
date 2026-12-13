@@ -246,8 +246,13 @@ class Service:
 
         turn = self.brain.respond(Context(lead, self.store.history(lead.id), text, self.s.agency_name, self.s.persona, channel, on_sentence))
         self.last_path = f"brain:{getattr(self.brain, 'last_used', type(self.brain).__name__)}"
-        if turn.intent and lead.intent == Intent.UNKNOWN:
+        if turn.intent and turn.intent != lead.intent:              # first answer, or the caller switched buy <-> rent
+            if lead.intent != Intent.UNKNOWN:
+                self.store.audit(lead.id, "intent_changed", f"{lead.intent.value} -> {turn.intent.value}", now)
+                lead.qualification.pop("budget", None)             # a purchase budget is not a monthly rent; this turn's own figure is kept below
             lead.intent = turn.intent
+            if lead.intent == Intent.RENT:
+                lead.qualification.pop("financing", None)          # cash or mortgage only matters for buyers
         if turn.language:
             lead.language = turn.language
         lead.qualification.update(turn.updates)
@@ -328,7 +333,11 @@ class Service:
             lead.qualification.pop(k, None)
         self.store.save_lead(lead)
         when = fmt_slot(chosen, tz=self.s.tz)
-        reply = tr(lead.language, "booked", when=when, agent=lead.assigned_agent or "our agent")
+        if self._voice:                                            # said aloud: "tomorrow, Monday, at 12 noon"
+            reply = tr(lead.language, "booked_voice", when=speak_slot(chosen, self.s.tz, now, lead.language, weekday=True),
+                       agent=lead.assigned_agent or "our agent")
+        else:
+            reply = tr(lead.language, "booked", when=when, agent=lead.assigned_agent or "our agent")
         self._send(lead, reply)
         self.store.audit(lead.id, "booked", chosen.isoformat(), now)
         self._notify_broker(lead, f"Viewing booked: {lead.name or lead.phone}, {when}. Needs: {lead.qualification}. Listing: {lead.listing_ref or '-'}")

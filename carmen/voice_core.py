@@ -71,9 +71,73 @@ def speak_money(text: str) -> str:
     return _AMOUNT.sub(one, text)
 
 
+_ONES = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split()
+_TENS = "_ _ twenty thirty forty fifty sixty seventy eighty ninety".split()
+_ORD = {"one": "first", "two": "second", "three": "third", "five": "fifth", "eight": "eighth", "nine": "ninth", "twelve": "twelfth"}
+
+
+def num_words(n: int) -> str:
+    """15000 -> 'fifteen thousand'; 2026 -> 'two thousand twenty six'."""
+    if n < 20:
+        return _ONES[n]
+    if n < 100:
+        return _TENS[n // 10] + ("" if n % 10 == 0 else " " + _ONES[n % 10])
+    if n < 1000:
+        return _ONES[n // 100] + " hundred" + ("" if n % 100 == 0 else " " + num_words(n % 100))
+    for size, word in ((1_000_000_000, "billion"), (1_000_000, "million"), (1000, "thousand")):
+        if n >= size:
+            return num_words(n // size) + " " + word + ("" if n % size == 0 else " " + num_words(n % size))
+    return str(n)
+
+
+def _ordinal(n: int) -> str:
+    w = num_words(n).split(" ")
+    last = w[-1]
+    w[-1] = _ORD.get(last) or (last[:-1] + "ieth" if last.endswith("y") else last + "th")
+    return " ".join(w)
+
+
+_CUR_WORD = {"₹": "rupees", "rs": "rupees", "rs.": "rupees", "inr": "rupees", "aed": "dirhams", "dh": "dirhams", "dhs": "dirhams"}
+
+
+def spell_numbers(text: str) -> str:
+    """For an English reply on a voice whose language is Hindi: write every number as English words, so 10 is 'ten', not 'das'.
+    10:30 -> 'ten thirty', 14th -> 'fourteenth', 1.2 crore -> 'one point two crore', Rs 15,000 -> 'fifteen thousand rupees'."""
+    def cur_amount(m: re.Match) -> str:
+        return f"{m.group(2)} {_CUR_WORD[m.group(1).lower().strip()]}"
+    t = re.sub(r"(₹|\bRs\.?|\bINR|\bAED|\bDhs?)\s*(\d[\d,]*(?:\.\d+)?(?:\s*(?:lakh|crore|thousand|million|k)\b)?)", cur_amount, text, flags=re.I)
+    t = re.sub(r"\b(\d{1,2}):(\d{2})\b", lambda m: num_words(int(m.group(1))) + ("" if m.group(2) == "00" else
+               " oh " + _ONES[int(m.group(2))] if int(m.group(2)) < 10 else " " + num_words(int(m.group(2)))), t)
+    t = re.sub(r"\b(\d+)(?:st|nd|rd|th)\b", lambda m: _ordinal(int(m.group(1))), t)
+    t = re.sub(r"\b(\d+)\.(\d+)\b", lambda m: num_words(int(m.group(1))) + " point " + " ".join(_ONES[int(d)] for d in m.group(2)), t)
+    t = re.sub(r"\b(\d{1,3}(?:,\d{2,3})+|\d+)(?=\s*[kK]\b)\s*[kK]\b", lambda m: num_words(int(m.group(1).replace(",", ""))) + " thousand", t)
+    t = re.sub(r"\b\d{1,3}(?:,\d{2,3})+\b|\d+", lambda m: num_words(int(m.group(0).replace(",", ""))), t)
+    return t
+
+
+def voice_text(text: str, lang: str) -> str:
+    """Everything a reply goes through before the voice says it."""
+    t = speak_money(speakable(text))
+    return spell_numbers(t) if lang == "en" else t
+
+
 _NAME_INTRO = re.compile(r"(?:my name is|my name's|this is|i am|i'm|it's|its|mera naam|मेरा नाम|naam)\s+([A-Za-z\u0900-\u097F][\w\u0900-\u097F'\-]*(?:\s+[A-Za-z\u0900-\u097F][\w\u0900-\u097F'\-]*)?)", re.I)
 _NOT_NAME = {"buy", "rent", "flat", "apartment", "house", "bhk", "bedroom", "yes", "no", "hello", "hi", "hey", "haan", "nahi", "ok", "okay", "kharidna", "kiraye",
-             "looking", "want", "need", "property", "villa", "studio", "interested", "enquiry", "inquiry", "sorry", "what", "who", "why", "how", "wait", "hold"}
+             "looking", "want", "need", "property", "villa", "studio", "interested", "enquiry", "inquiry", "sorry", "what", "who", "why", "how", "wait", "hold",
+             # words a caller says while the line settles ("still here", "yes speaking", "one minute"), never a name
+             "still", "here", "there", "yeah", "yep", "speaking", "sir", "madam", "maam", "ma'am", "am", "is", "are", "the", "a", "my", "me", "you", "can", "hear",
+             "one", "minute", "moment", "second", "fine", "good", "great", "sure", "just", "actually", "please", "thanks", "thank", "call", "calling", "about",
+             "now", "later", "busy", "name", "naam", "mera", "hai", "ji", "bolo", "boliye", "go", "ahead", "right", "alright", "listening", "with", "on", "line",
+             "nothing", "fine", "morning", "evening", "afternoon", "anyone", "someone", "not", "sure", "rather", "skip", "don't", "dont", "won't", "nope"}
+
+
+_ANSWER_WORDS = re.compile(r"\b(buy|rent|flat|apartment|house|bhk|bedroom|budget|lakh|crore|rupees|kharid|kiraye|villa|studio|\d)", re.I)
+
+
+def _looks_like_an_answer(text: str) -> bool:
+    """The caller skipped the name and went straight to what they want."""
+    # only a short filler reply ("still here", "yes speaking") earns a second name question; anything longer goes on as it is
+    return bool(_ANSWER_WORDS.search(text)) or len(text.split()) > 3
 
 
 def extract_name(text: str) -> str | None:
@@ -127,6 +191,7 @@ class VoiceCall:
         self.chars = 0
         self.latencies_ms: list[int] = []
         self._awaiting_name = False
+        self._asked_name_again = False
         self._started = None
         self.sent_whatsapp = False
 
@@ -202,7 +267,13 @@ class VoiceCall:
             if nm:
                 self.lead.name = nm
                 self.svc.store.save_lead(self.lead)
-                speech = tr(lang, "thanks_name", name=nm.split(" ")[0]) + " " + self._next_question(self.lead)
+                speech = voice_text(tr(lang, "thanks_name", name=nm.split(" ")[0]) + " " + self._next_question(self.lead), lang)
+                self._say(speech)
+                return VoiceTurn(speech)
+            if not self._asked_name_again and not _looks_like_an_answer(text):
+                self._asked_name_again = True                      # "still here?" is not a name: ask once more, then carry on without one
+                self._awaiting_name = True
+                speech = tr(lang, "ask_name_again")
                 self._say(speech)
                 return VoiceTurn(speech)
         before = self.lead.status
@@ -210,7 +281,7 @@ class VoiceCall:
         cb = None
         if emit is not None:
             def cb(sentence: str) -> None:
-                part = speak_money(speakable(sentence))
+                part = voice_text(sentence, self.lead.language)
                 spoken.append(part)
                 emit(part)
         self.svc._voice = True
@@ -228,7 +299,7 @@ class VoiceCall:
             self.sent_whatsapp = self.svc.confirm_booking_whatsapp(lead, fmt_slot(datetime.fromisoformat(slot), tz=self.svc.s.tz))
         path = getattr(self.svc, "last_path", "?")
         if reply:
-            speech = speak_money(speakable(reply))
+            speech = voice_text(reply, lang)
         elif lead.status in _ENDING:
             speech = tr(lang, "handoff")
         else:

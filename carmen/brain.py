@@ -101,8 +101,21 @@ def parse_area(text: str) -> str | None:
     return None
 
 
+_FROM_NOW = re.compile(r"\b(?:(a|one|1|two|2|three|3|four|4|six|6|a few|few|couple of)\s+)?(day|days|week|weeks|month|months|year)\s+from now\b")
+
+
 def parse_timeline(text: str) -> str | None:
     t = text.lower()
+    if "from now" in t:                                    # "a month from now" has a length of time; "about from now" is unclear
+        m = _FROM_NOW.search(t)
+        if not m:
+            return None
+        n, unit = m.group(1) or "a", m.group(2)
+        if unit.startswith(("day", "week")):
+            return "immediate"
+        if unit.startswith("year") or n in ("four", "4", "six", "6"):
+            return "later"
+        return "1-3 months"
     if re.search(r"\b(asap|immediately|urgent|this week|right away|now|this month|within (?:a )?month|jaldi|turant|abhi)\b", t):
         return "immediate"
     if re.search(r"\b(next month|1-3 months|in (?:2|two|3|three) months|couple of months|few weeks|agle mahine|do teen mahine|2-3 months)\b", t):
@@ -206,6 +219,8 @@ T = {
         "still_there": "क्या आप अभी line पर हैं?",
         "ask_name": "आपका नाम क्या है?",
         "thanks_name": "Thanks {name}।",
+        "ask_name_again": "Sorry, मैं आपका नाम ठीक से सुन नहीं पाई। मैं आपको किस नाम से बुलाऊँ?",
+        "booked_voice": "आपकी viewing {when} के लिए book हो गई है। {agent} आपसे वहाँ मिलेंगे, और मैं पहले एक reminder भेज दूँगी।",
     },
     "hi_rom": {
         "opening_buy": "Hi {name}, main {persona} bol rahi hoon {agency} se. {ref} ke baare mein aapki enquiry ke liye thanks. Aap kaun sa area aur budget dekh rahe hain?",
@@ -228,6 +243,8 @@ T = {
         "still_there": "Kya aap abhi line par hain?",
         "ask_name": "Aapka naam kya hai?",
         "thanks_name": "Thanks {name}.",
+        "ask_name_again": "Sorry, main aapka naam theek se sun nahi paayi. Main aapko kis naam se bulaaun?",
+        "booked_voice": "Aapki viewing {when} ke liye book ho gayi hai. {agent} aapse wahan milenge, aur main pehle ek reminder bhej dungi.",
     },
 }
 T["en"].update({
@@ -246,6 +263,8 @@ T["en"].update({
     "still_there": "Are you still there?",
     "ask_name": "May I have your name?",
     "thanks_name": "Thanks, {name}.",
+    "ask_name_again": "Sorry, I didn't quite catch your name. What should I call you?",
+    "booked_voice": "You're booked for {when}. {agent} will meet you there, and I'll send you a reminder before.",
 })
 T["hi"].update({
     "slot_retry": "Sorry, मैं समझ नहीं पाई। इनमें से कौन सा बेहतर रहेगा, {pair}?",
@@ -311,6 +330,14 @@ class RuleBrain:
                 intent = Intent.RENT
             elif re.search(r"\b(buy|purchase|sale|invest|kharid\w*|khareed\w*)\b|شراء|تمليك|खरीद", t):
                 intent = Intent.BUY
+        else:                                                      # "No, I'm looking to rent" after saying buy: follow the change
+            t = ctx.inbound.lower()
+            to_rent = re.search(r"\b(rent|lease|kiraye|kiraya|kirayey)\b|किराए|किराये", t)
+            to_buy = re.search(r"\b(buy|purchase|kharid\w*|khareed\w*)\b|खरीद", t)
+            if intent == Intent.BUY and to_rent and not to_buy:
+                intent = Intent.RENT
+            elif intent == Intent.RENT and to_buy and not to_rent:
+                intent = Intent.BUY
         updates = extract_all(ctx.inbound, intent)
         # Free-text area: if we are waiting for the area and the reply is short and has no digits, take it as is.
         pending = missing_fields(Lead(**{**lead.__dict__, "intent": intent, "qualification": lead.qualification}))
@@ -369,7 +396,9 @@ REPLY_TOOL = {
 
 VOICE_RULES = """- On a call, "wait", "hold on", "one minute", "ek minute rukiye" mean the caller wants a moment: say "Of course, take your time" and continue. They are NOT a request to stop. Use action "stop" only if they clearly say they don't want to be contacted again.
 - This is a spoken phone call. Reply in one or two short spoken sentences, plain words, no lists, no emoji, no markdown. Say numbers the way people say them: for rupees say "85 lakh" or "1.2 crore", never digits with commas. Ask only one question at a time. The caller's words come from speech recognition and may contain small errors: infer what they meant.
-- Hinglish on a call: keep sentences short and natural ("Aapka budget kitna hai?", "Kaun sa area dekh rahe hain?"). Use the caller's own words for places and prices."""
+- Hinglish on a call: keep sentences short and natural ("Aapka budget kitna hai?", "Kaun sa area dekh rahe hain?"). Use the caller's own words for places and prices.
+- If an answer is unclear or might have been misheard (for example "about from now"), do not guess and do not fill that field: ask one short question to confirm, such as "Sorry, did you say a month from now?".
+- If the caller changes between buying and renting, set intent to the new one and ask again for anything that depends on it, such as the budget."""
 
 SCRIPT_RULES = {
     "devanagari": "When you write Hindi words, use Devanagari script and keep English words in English letters (so a Hindi text-to-speech voice reads them correctly).",
