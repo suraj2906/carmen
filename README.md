@@ -37,6 +37,9 @@ Broker web app at `/app` (login, Dashboard, Leads with conversation drawer, Call
 
 Speed, Hinglish, turn-taking, call log, transfer, summaries, recording and callbacks: `docs/09-voice-improvements.md` (the risky ones are off by default).
 
+## Lead Resurrection
+New listings are matched against cold and quiet leads; the **Revive** screen shows who fits and why. Sending is off until consent and a WhatsApp marketing template are settled: `docs/10-lead-resurrection.md`.
+
 ## Deploy
 `render.yaml` + `docs/07-deploy-render.md`: one Render web service (singapore) running the API and the voice worker on a shared disk.
 

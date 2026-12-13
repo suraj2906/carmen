@@ -11,6 +11,7 @@ const CHIPS = ['', 'handoff', 'new', 'qualifying', 'awaiting_slot', 'booked', 'c
 const P = {
   dashboard: '<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',
   leads: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+  revive: '<path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 21v-5h5"/><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M21 3v5h-5"/>',
   calls: '<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/>',
   viewings: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
   phone: '<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/>',
@@ -79,7 +80,7 @@ function loginView() {
 }
 
 // ---------- shell
-const NAV = [['dashboard', 'Dashboard'], ['leads', 'Leads'], ['calls', 'Calls'], ['viewings', 'Viewings']];
+const NAV = [['dashboard', 'Dashboard'], ['leads', 'Leads'], ['revive', 'Revive'], ['calls', 'Calls'], ['viewings', 'Viewings']];
 function shell(route, html) {
   const m = state.me;
   $('#root').innerHTML = `<a class="skip" href="#view">Skip to content</a><div class="app"><aside class="side"><div class="brand"><i></i>${esc(m.persona)}</div><nav class="nav" aria-label="Main">
@@ -218,6 +219,35 @@ function closeDrawer(instant) {
   setTimeout(() => { document.querySelectorAll('.closing').forEach(e => e.remove()); }, 210);
 }
 
+// ---------- revive (Lead Resurrection)
+async function revive(msg) {
+  shell('revive');
+  const d = await api('/revive'), st = d.stats;
+  const fact = (k, v) => `<div class="fact"><span>${k}</span><b>${v}</b></div>`;
+  const note = d.mode === 'off'
+    ? `<div class="rv-note"><b>Preview only.</b> These are the old leads each listing fits. Nothing is sent while sending is off: inviting old leads to new listings is a marketing message, so it needs an approved WhatsApp marketing template and a decision on consent first. Set CARMEN_REVIVE to manual or auto when that is settled.</div>`
+    : d.mode === 'manual' ? `<div class="rv-note">Sending is on, by hand: press Invite on a listing to send its matching leads one WhatsApp message.${d.whatsapp_live ? '' : ' WhatsApp is in dry-run, so messages are recorded, not delivered.'}</div>`
+    : `<div class="rv-note">Automatic: new listings are matched and invited as they appear in the sheet.${d.whatsapp_live ? '' : ' WhatsApp is in dry-run, so messages are recorded, not delivered.'}</div>`;
+  const card = l => `<section class="panel rv-card ${l.available ? '' : 'off'}"><div class="rv-head"><div><h3>${esc(l.title)}${l.is_new ? '<span class="tag">New</span>' : ''}${l.available ? '' : `<span class="tag mute">${esc(l.status)}</span>`}</h3>
+      <div class="sub">${esc(l.area)}${l.bedrooms ? ' &middot; ' + (l.bedrooms === 'studio' ? 'Studio' : esc(l.bedrooms) + ' bed') : ''} &middot; ${esc(l.price || 'Price not set')} &middot; ${l.deal === 'rent' ? 'For rent' : 'For sale'} &middot; ${esc(l.ref)}</div></div>
+      <div class="rv-count"><b>${l.matches.length}</b><span>${l.matches.length === 1 ? 'lead fits' : 'leads fit'}</span>${l.invited ? `<small>${l.invited} invited</small>` : ''}</div></div>
+    ${l.matches.length ? `<ul class="rv-list">${l.matches.map(m => `<li data-lead="${m.lead_id}"><span class="fit" title="Fit ${m.score} of 100"><i style="width:${m.score}%"></i></span><b>${esc(m.name)}</b><span class="sub">${esc(m.why.join(', '))}</span>${pill(m.status)}</li>`).join('')}</ul>` : `<p class="sub">${!l.available ? 'Not available, so nobody is invited.' : l.invited ? 'Everyone who fits has been invited.' : 'No old leads fit this one yet.'}</p>`}
+    ${l.held.length ? `<details class="rv-held"><summary>${l.held.length} more fit but are held back</summary>${l.held.map(h => `<div data-lead="${h.lead_id}"><b>${esc(h.name)}</b> <span class="sub">${esc(h.why)}</span></div>`).join('')}</details>` : ''}
+    ${d.can_send && l.available && l.matches.length ? `<button class="btn" data-send="${esc(l.ref)}" data-n="${l.matches.length}">Invite ${l.matches.length} ${l.matches.length === 1 ? 'lead' : 'leads'}</button>` : ''}</section>`;
+  $('#view').innerHTML = `<div class="facts" style="margin-bottom:14px">${fact('Leads invited, 30 days', st.invited)}${fact('Replied', st.replied)}${fact('Viewings booked', st.booked)}${fact('Reply rate', st.invited ? Math.round(100 * st.replied / st.invited) + '%' : '-')}</div>
+  ${msg ? `<div class="rv-note ok" role="status">${esc(msg)}</div>` : ''}${note}
+  ${!d.listings_file ? '<div class="empty">No listings sheet yet. Set CARMEN_LISTINGS_FILE to a CSV of your listings (see data/listings.sample.csv).</div>'
+    : d.listings.length ? `<div class="rv-grid">${d.listings.map(card).join('')}</div>` : '<div class="empty">The listings sheet is empty.</div>'}`;
+  bindLeadClicks();
+  document.querySelectorAll('[data-send]').forEach(b => b.onclick = async e => {
+    e.stopPropagation();
+    if (!confirm(`Send a WhatsApp invitation about ${b.dataset.send} to ${b.dataset.n} old ${b.dataset.n === '1' ? 'lead' : 'leads'}?`)) return;
+    b.disabled = true;
+    const r = await api(`/revive/${encodeURIComponent(b.dataset.send)}/send`, {method: 'POST', body: '{}'});
+    still = true; revive(`Sent ${r.sent}.${r.deferred ? ` ${r.deferred} held for quiet hours or opt-outs.` : ''}`);
+  });
+}
+
 // ---------- calls
 async function calls() {
   shell('calls');
@@ -261,7 +291,7 @@ async function viewings() {
 }
 
 // ---------- router
-const ROUTES = {dashboard, leads, calls, viewings};
+const ROUTES = {dashboard, leads, revive, calls, viewings};
 async function render() {
   closeDrawer(true); const wasStill = still; still = false;
   if (!state.me) { try { state.me = await api('/me'); } catch { return loginView(); } }

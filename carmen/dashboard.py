@@ -236,6 +236,40 @@ def install(app: FastAPI, svc, s) -> None:
                 "booked": sum(1 for c in cs if c["outcome"] == "booked"), "handoff": sum(1 for c in cs if c["outcome"] == "handoff"),
                 "cost_est": round(sum(c["cost_est"] for c in cs), 2)}
 
+    # ---- revive (Lead Resurrection: new listings matched against old leads)
+    @r.get("/revive")
+    def revive(u: dict = Depends(current)) -> dict[str, Any]:
+        rv, now = svc.reviver, svc.clock()
+        leads = visible(u)
+        seen = {row["ref"]: row["first_seen"] for row in store.db.execute("SELECT * FROM listings_seen")}
+        sent = Counter(row["listing_ref"] for row in store.db.execute("SELECT listing_ref FROM revivals WHERE status='sent'"))
+        out = []
+        for l in rv.listings():
+            ready, held = rv.matches(l, leads, now) if l.available else ([], [])
+            fs = seen.get(l.ref)
+            out.append({"ref": l.ref, "title": l.title, "area": l.area, "bedrooms": l.bedrooms, "price": l.price_text, "deal": l.deal,
+                        "status": l.status or "available", "available": l.available, "first_seen": fs,
+                        "is_new": bool(fs and now - datetime.fromisoformat(fs) < timedelta(days=7)), "invited": sent.get(l.ref, 0),
+                        "matches": [{"lead_id": m.lead.id, "name": display_name(m.lead) or m.lead.phone, "score": m.score, "why": m.reasons,
+                                     "status": m.lead.status.value, "last_activity": last_activity(m.lead)} for m in ready],
+                        "held": [{"lead_id": m.lead.id, "name": display_name(m.lead) or m.lead.phone, "why": why} for m, why in held]})
+        out.sort(key=lambda x: (not x["available"], -len(x["matches"])))
+        return {"mode": s.revive_mode, "can_send": s.revive_mode != "off" and u["role"] == "owner", "listings_file": bool(s.listings_file),
+                "whatsapp_live": not getattr(svc.wa, "dry_run", True), "listings": out,
+                "stats": rv.stats({l.id for l in leads})}
+
+    @r.post("/revive/{ref}/send")
+    def revive_send(ref: str, body: dict[str, Any] | None = None, u: dict = Depends(current)) -> dict[str, Any]:
+        if u["role"] != "owner":
+            raise HTTPException(403, "only the owner can send invitations")
+        if s.revive_mode == "off":
+            raise HTTPException(409, "sending is off (CARMEN_REVIVE=off); see docs/10-lead-resurrection.md")
+        l = next((x for x in svc.reviver.listings() if x.ref == ref), None)
+        if l is None:
+            raise HTTPException(404, "no such listing")
+        ids = (body or {}).get("lead_ids")
+        return svc.reviver.invite(l, [int(i) for i in ids] if isinstance(ids, list) else None)
+
     # ---- viewings
     @r.get("/viewings")
     def viewings(frm: str = "", to: str = "", agent: str = "", u: dict = Depends(current)) -> list[dict[str, Any]]:

@@ -110,6 +110,8 @@ services:
         value: bvc_telephony
       - key: CARMEN_LISTINGS_FILE
         value: data/listings.sample.csv
+      - key: CARMEN_REVIVE                # Lead Resurrection: off = show matches, send nothing (consent decision first)
+        value: "off"
       - key: CARMEN_LIVE_TRANSFER
         value: "false"
       - key: CARMEN_CALL_SUMMARY

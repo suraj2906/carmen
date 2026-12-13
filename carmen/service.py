@@ -50,6 +50,8 @@ class Service:
         self._confirm_handoff: set[int] = set()   # leads we asked "shall I connect you to someone?" and are waiting on
         self.compliance = Compliance(store, settings)
         self.calendar = Calendar(store, settings)
+        from .revive import Reviver
+        self.reviver = Reviver(self)
         self.brokers: list[tuple[str, str]] = []
         for part in filter(None, (settings.brokers or "").split(",")):
             name, _, ph = part.partition(":")

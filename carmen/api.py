@@ -81,8 +81,8 @@ def build_app(settings: Settings | None = None, service: Service | None = None) 
         return {"handled": handled}
 
     @app.post("/jobs/followups", dependencies=[Depends(require_key)])
-    def followups() -> dict[str, int]:
-        return {"sent": svc.run_followups(), "callbacks": svc.run_callbacks()}
+    def followups() -> dict[str, Any]:
+        return {"sent": svc.run_followups(), "callbacks": svc.run_callbacks(), "revive": svc.reviver.run()}
 
     @app.get("/report/weekly", dependencies=[Depends(require_key)])
     def report(text: bool = False) -> Any:

@@ -49,6 +49,14 @@ class Settings:
     callback_new_leads: bool = False   # outbound: ring new portal/website leads within a minute (also needs voice_enabled)
     callback_queue: bool = False       # outbound: return missed and after-hours calls in the next legal window
     intake_key: str = "change-me"
+    # Lead Resurrection (carmen/revive.py). Sending is OFF until consent for new-listing messages is settled.
+    listings_file: str = ""
+    revive_mode: str = "off"           # off (show matches only) | manual (owner presses Send) | auto (job sends)
+    revive_template: str = "new_listing_match"
+    revive_gap_days: int = 14          # at least this long between invitations to one lead
+    revive_max: int = 3                # stop after this many invitations without a reply
+    revive_stale_days: int = 14        # a lead that is not cold counts as quiet after this long
+    revive_per_listing: int = 25       # most leads invited per listing
 
     # Policy knobs (defaults follow docs/03-compliance.md; verify with counsel).
     voice_window: tuple[time, time] = (time(9, 0), time(18, 0))  # Cabinet Res. 56/2024
@@ -99,4 +107,11 @@ class Settings:
             callback_new_leads=_flag(e("CARMEN_CALLBACK_NEW_LEADS", "false")),
             callback_queue=_flag(e("CARMEN_CALLBACK_QUEUE", "false")),
             intake_key=e("CARMEN_INTAKE_KEY", "change-me"),
+            listings_file=e("CARMEN_LISTINGS_FILE", ""),
+            revive_mode=(e("CARMEN_REVIVE", "off").strip().lower() if e("CARMEN_REVIVE", "off").strip().lower() in ("off", "manual", "auto") else "off"),
+            revive_template=e("WHATSAPP_REVIVE_TEMPLATE", "new_listing_match"),
+            revive_gap_days=int(e("CARMEN_REVIVE_GAP_DAYS", "14")),
+            revive_max=int(e("CARMEN_REVIVE_MAX", "3")),
+            revive_stale_days=int(e("CARMEN_REVIVE_STALE_DAYS", "14")),
+            revive_per_listing=int(e("CARMEN_REVIVE_PER_LISTING", "25")),
         )
