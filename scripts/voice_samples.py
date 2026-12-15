@@ -9,6 +9,7 @@ Inference credit. Files go to voice_samples/<model>_<lang>.wav. A model that can
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import sys
 from pathlib import Path
@@ -38,10 +39,10 @@ ENGLISH_ONLY = {"deepgram/aura-2"}
 
 
 async def one(spec: str, lang: str, out: Path) -> str:
-    from livekit.agents import inference
+    from livekit.agents import APIConnectOptions, inference
     tts = inference.TTS(spec, language=lang, disable_system_default_fallback=True)
-    try:
-        frame = await tts.synthesize(LINES[lang]).collect()
+    try:                                                           # one try each, so a voice that can't do it is skipped quickly
+        frame = await tts.synthesize(LINES[lang], conn_options=APIConnectOptions(max_retry=0, timeout=30)).collect()
         path = out / f"{spec.replace('/', '_').replace(':', '_')}_{lang}.wav"
         path.write_bytes(frame.to_wav_bytes())
         return f"ok    {spec} [{lang}] -> {path}"
@@ -56,14 +57,17 @@ async def main() -> None:
     missing = [k for k in ("LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET") if not os.environ.get(k)]
     if missing:
         sys.exit("Set " + ", ".join(missing) + " in .env first.")
+    logging.basicConfig(level=logging.CRITICAL)                    # the script prints its own one line per sample
+    from livekit.agents.utils import http_context
     specs = sys.argv[1:] or MODELS
     out = Path("voice_samples")
     out.mkdir(exist_ok=True)
-    for spec in specs:
-        for lang in LINES:
-            if lang != "en" and spec.split(":")[0] in ENGLISH_ONLY:
-                continue
-            print(await one(spec, lang, out), flush=True)
+    async with http_context.open():                                # LiveKit voices need this outside the voice worker
+        for spec in specs:
+            for lang in LINES:
+                if lang != "en" and spec.split(":")[0] in ENGLISH_ONLY:
+                    continue
+                print(await one(spec, lang, out), flush=True)
 
 
 if __name__ == "__main__":
