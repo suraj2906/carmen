@@ -6,6 +6,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from typing import Callable
 
+from . import ayni
 from .booking import Calendar, fmt_slot, parse_slot_choice, parse_voice_slot_choice, parse_yes_no, speak_offer, speak_slot
 from .brain import Brain, Context, RuleBrain, is_hot, missing_fields, opening_message, set_market, tr
 from .channels import Channel, NullDialer, Outbound, VoiceDialer
@@ -95,6 +96,7 @@ class Service:
         if reply:
             self._send(lead, reply, mode="free_form")
         self._notify_broker(lead, f"Lead needs you: {lead.name or lead.phone} ({reason}). Details: {lead.qualification}")
+        ayni.notify(self.s, "lead.handoff", lead, reason=reason)
 
     # ------------------------------------------------------------------ new lead
     def handle_new_lead(self, lead: Lead) -> Lead:
@@ -122,6 +124,7 @@ class Service:
         lead.status = Status.CONTACTED
         self.store.save_lead(lead)
         self.crm.push(lead_summary(lead, "lead_created"))
+        ayni.notify(self.s, "lead.new", lead)
         if self.s.callback_new_leads:
             self.call_back(lead, "new_lead")
         return lead
@@ -342,6 +345,7 @@ class Service:
         self.store.audit(lead.id, "booked", chosen.isoformat(), now)
         self._notify_broker(lead, f"Viewing booked: {lead.name or lead.phone}, {when}. Needs: {lead.qualification}. Listing: {lead.listing_ref or '-'}")
         self.crm.push(lead_summary(lead, "viewing_booked", {"start": chosen.isoformat()}))
+        ayni.notify(self.s, "lead.booked", lead, when=when, start=chosen.isoformat())
         return reply
 
     def _voice_slot_reply(self, lead: Lead, text: str, slots: list[datetime], now: datetime) -> str:

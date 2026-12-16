@@ -49,6 +49,7 @@ class Settings:
     callback_new_leads: bool = False   # outbound: ring new portal/website leads within a minute (also needs voice_enabled)
     callback_queue: bool = False       # outbound: return missed and after-hours calls in the next legal window
     intake_key: str = "change-me"
+    ayni_webhook: str = ""
     # Lead Resurrection (carmen/revive.py). Sending is OFF until consent for new-listing messages is settled.
     listings_file: str = ""
     revive_mode: str = "off"           # off (show matches only) | manual (owner presses Send) | auto (job sends)
@@ -107,6 +108,7 @@ class Settings:
             callback_new_leads=_flag(e("CARMEN_CALLBACK_NEW_LEADS", "false")),
             callback_queue=_flag(e("CARMEN_CALLBACK_QUEUE", "false")),
             intake_key=e("CARMEN_INTAKE_KEY", "change-me"),
+            ayni_webhook=e("CARMEN_AYNI_WEBHOOK", "").strip(),
             listings_file=e("CARMEN_LISTINGS_FILE", ""),
             revive_mode=(e("CARMEN_REVIVE", "off").strip().lower() if e("CARMEN_REVIVE", "off").strip().lower() in ("off", "manual", "auto") else "off"),
             revive_template=e("WHATSAPP_REVIVE_TEMPLATE", "new_listing_match"),

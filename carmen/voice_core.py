@@ -387,6 +387,10 @@ class VoiceCall:
             self.svc.store.update_call(self.call_id, ended_at=now, end_reason=reason, turns=self.turns, misheard=self.misheard,
                                        first_sound_ms=self.latencies_ms, chars_spoken=self.chars, outcome=lead.status.value,
                                        cost_est=round(estimate_cost(secs, self.chars, self.turns), 4))
+        from . import ayni
+        how = {"hangup": "they hung up", "transferred_to_broker": "passed to an agent"}.get(reason, reason.replace("_", " "))
+        ayni.notify(self.svc.s, "call.ended", lead, reason=reason,
+                    summary=f"{how.capitalize()} after {self.turns} turn{'s' if self.turns != 1 else ''}; lead is {lead.status.value}")
         if self.turns and lead.status != Status.BOOKED:
             try:
                 self.svc.send_call_summary(lead)
